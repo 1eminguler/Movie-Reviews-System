@@ -120,6 +120,8 @@ def test_evaluate_with_gold_and_turkish(trained, tmp_path):
     assert "etiketleme bekleniyor" not in report
     assert "| Gold 300 (manuel etiket = doğru) | tfidf_lr | 2 |" in report
     assert "1 çözülmemiş satır hariç." in report
+    assert "| Gold 300 (manuel etiket = doğru) | Gemini (baseline) | 1 | 100.0% |" in report
+    assert "| Gold 300 (manuel etiket = doğru) | puan etiketi (baseline) | 2 | 50.0% |" in report
     assert "| Gemini vs gold | 1 | 100.0% |" in report
     assert "| Puan etiketi vs gold | 2 | 50.0% |" in report
     assert "| Türkçe değerlendirme | tfidf_lr | 1 |" in report

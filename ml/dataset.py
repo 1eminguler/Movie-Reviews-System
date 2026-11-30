@@ -1,13 +1,13 @@
 """Eğitim veri seti (data/dataset.csv) okuma ve film bazında gruplu train/validation bölmesi."""
 
 import csv
-import hashlib
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from annotation_io import DATA_DIR
+from split import RANDOM_STATE, VALIDATION_PERCENT, is_validation_movie, rating_label
 
 DATASET_CSV = DATA_DIR / "dataset.csv"
 DATASET_META = DATA_DIR / "dataset_meta.json"
@@ -21,8 +21,6 @@ DATASET_COLUMNS = (
     "sentiment_label",
     "sentiment_score",
 )
-RANDOM_STATE = 42
-VALIDATION_PERCENT = 10
 
 
 @dataclass(frozen=True)
@@ -69,20 +67,6 @@ def read_meta(path: Path = DATASET_META) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def is_validation_movie(
-    movie_id: int,
-    random_state: int = RANDOM_STATE,
-    validation_percent: int = VALIDATION_PERCENT,
-) -> bool:
-    """Filmin bölmesi yalnızca kendi id'sine ve tohuma bağlıdır.
-
-    Veri seti büyüdüğünde (yeni Gemini etiketleri) mevcut filmler taraf değiştirmez; aynı veriyle
-    her çalıştırma aynı bölmeyi verir.
-    """
-    digest = hashlib.sha256(f"{random_state}:{movie_id}".encode()).digest()
-    return int.from_bytes(digest[:8], "big") % 100 < validation_percent
-
-
 def split_by_movie(
     rows: Sequence[DatasetRow],
     random_state: int = RANDOM_STATE,
@@ -98,10 +82,16 @@ def split_by_movie(
     return train, validation
 
 
-def rating_label(rating: int) -> str:
-    """Puandan türetilen etiket: 1-2 negative, 3 neutral, 4-5 positive."""
-    if rating <= 2:
-        return "negative"
-    if rating == 3:
-        return "neutral"
-    return "positive"
+__all__ = [
+    "DATASET_COLUMNS",
+    "RANDOM_STATE",
+    "VALIDATION_PERCENT",
+    "DatasetRow",
+    "is_validation_movie",
+    "rating_label",
+    "read_dataset",
+    "read_heldout_movie_ids",
+    "read_meta",
+    "split_by_movie",
+    "write_dataset",
+]

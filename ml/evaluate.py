@@ -1,26 +1,32 @@
 """Yerel duygu modellerinin ortak değerlendirmesi (ara rapor 5.5).
 
-Kullanım (ml/ klasöründe): python -m evaluate [--models tfidf_lr ...] [--data-dir data]
+Kullanım (ml/ klasöründe): python -m evaluate [--model tfidf_lr xlmr ...] [--data-dir data]
     [--models-dir models] [--output results.md]
+
+Modeller: tfidf_lr (models/tfidf_lr.joblib) ve xlmr (models/xlmr/ klasörü; Colab'da eğitilip
+indirilen zip; CPU'da çalışır, torch + transformers gerekir: requirements-xlmr.txt). --model
+verilmezse dosyası olan tüm modeller değerlendirilir.
 
 Test setleri (her model için):
   a) validation: dataset.csv'nin film bazında ayrılan %10'u; Gemini etiketi doğru kabul edilir
   b) data/gold_300.csv: manuel gold etiketler (yoksa "etiketleme bekleniyor")
   c) data/turkish_eval.csv: review_text, label sütunları (yoksa atlanır)
 Metrikler: accuracy, macro-F1, sınıf bazında precision/recall/F1, karışıklık matrisi, yorum başına
-CPU tahmin süresi. Ek karşılaştırma: gold varsa Gemini vs gold ve puan etiketi vs gold; yoksa
+CPU tahmin süresi. Özet tabloda modellerin yanında baseline'lar: puandan türetilen etiket ve (gold
+setinde) Gemini. Ek karşılaştırma: gold varsa Gemini vs gold ve puan etiketi vs gold; yoksa
 validation'da puan etiketi vs Gemini (uyum + Cohen's kappa).
 Sonuç results.md'ye yazılır (her çalıştırmada baştan).
 """
 
 import argparse
 import csv
+import json
 import platform
 import statistics
 import sys
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -36,6 +42,7 @@ from dataset import (
     read_meta,
     split_by_movie,
 )
+from xlmr_text import ID2LABEL, MAX_LENGTH, encode_head_tail
 
 MODELS_DIR = ML_DIR / "models"
 RESULTS_MD = ML_DIR / "results.md"
@@ -59,9 +66,60 @@ def load_joblib(path: Path) -> tuple[Model, dict]:
     return bundle["model"], info
 
 
-# Model türü -> (dosya adı, yükleyici). Yeni model (ör. fine-tuned transformer) buraya eklenir.
-MODEL_REGISTRY: dict[str, tuple[str, Callable[[Path], tuple[Model, dict]]]] = {
-    "tfidf_lr": ("tfidf_lr.joblib", load_joblib),
+def read_training_info(path: Path) -> dict:
+    info_file = path / "training_info.json"
+    return json.loads(info_file.read_text(encoding="utf-8")) if info_file.exists() else {}
+
+
+class XlmrModel:
+    """models/xlmr/ klasöründeki ince ayarlı XLM-R; CPU'da, eğitimdeki baş+son kodlamayla."""
+
+    def __init__(self, path: Path, batch_size: int = 16):
+        import torch
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+        self.torch = torch
+        self.tokenizer = AutoTokenizer.from_pretrained(path)
+        self.model = AutoModelForSequenceClassification.from_pretrained(path).to("cpu").eval()
+        label_map = path / "label_map.json"
+        id2label = (
+            json.loads(label_map.read_text(encoding="utf-8"))["id2label"]
+            if label_map.exists()
+            else ID2LABEL
+        )
+        self.id2label = {int(k): v for k, v in id2label.items()}
+        self.max_length = read_training_info(path).get("max_length", MAX_LENGTH)
+        self.batch_size = batch_size
+
+    def predict(self, texts: Sequence[str]) -> list[str]:
+        predictions = []
+        for start in range(0, len(texts), self.batch_size):
+            ids = [
+                encode_head_tail(self.tokenizer, t, self.max_length)
+                for t in texts[start : start + self.batch_size]
+            ]
+            batch = self.tokenizer.pad({"input_ids": ids}, return_tensors="pt")
+            with self.torch.inference_mode():
+                logits = self.model(**batch).logits
+            predictions += [self.id2label[i] for i in logits.argmax(-1).tolist()]
+        return predictions
+
+
+def load_xlmr(path: Path) -> tuple[Model, dict]:
+    return XlmrModel(path), read_training_info(path)
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    filename: str
+    loader: Callable[[Path], tuple[Model, dict]]
+    train_hint: str
+
+
+# Model türü -> dosya/klasör, yükleyici, nasıl (yeniden) eğitileceği.
+MODEL_REGISTRY: dict[str, ModelSpec] = {
+    "tfidf_lr": ModelSpec("tfidf_lr.joblib", load_joblib, "`python -m train_baseline`"),
+    "xlmr": ModelSpec("xlmr", load_xlmr, "Colab'da `train_xlmr.ipynb`"),
 }
 
 
@@ -115,6 +173,8 @@ class EvalSet:
     texts: list[str]
     labels: list[str]
     note: str = ""
+    # Baseline adı -> satır başına etiket (yoksa None; o satır baseline metriğine girmez).
+    baselines: dict[str, list[str | None]] = field(default_factory=dict)
 
 
 @dataclass
@@ -185,6 +245,14 @@ def metrics_tables(metrics: Metrics, truth_name: str = "gerçek") -> list[str]:
     return lines
 
 
+def baseline_metrics(eval_set: EvalSet, name: str) -> Metrics | None:
+    pairs = [(t, p) for t, p in zip(eval_set.labels, eval_set.baselines[name], strict=True) if p]
+    if not pairs:
+        return None
+    truth, predicted = zip(*pairs, strict=True)
+    return compute_metrics(truth, predicted)
+
+
 def comparison_row(name: str, truth: Sequence[str], other: Sequence[str]) -> str:
     m = compute_metrics(truth, other)
     return (
@@ -212,10 +280,13 @@ def evaluate(
             "Validation (Gemini etiketi = doğru)",
             [r.review_text for r in validation],
             [r.sentiment_label for r in validation],
+            baselines={"puan etiketi": [rating_label(r.rating) for r in validation]},
         )
     ]
     gold_path = data_dir / "gold_300.csv"
     gold: list[dict[str, str]] = []
+    gemini = read_id_column(data_dir / "heldout_gemini.csv", "sentiment_label")
+    ratings = read_id_column(data_dir / "sample_300_key.csv", "rating")
     skipped: list[str] = []
     if gold_path.exists():
         gold, unresolved = load_gold(gold_path)
@@ -228,6 +299,15 @@ def evaluate(
                     [r["review_text"] for r in gold],
                     [r["label"] for r in gold],
                     note,
+                    baselines={
+                        "Gemini": [gemini.get(int(r["id"])) for r in gold],
+                        "puan etiketi": [
+                            rating_label(int(ratings[int(r["id"])]))
+                            if int(r["id"]) in ratings
+                            else None
+                            for r in gold
+                        ],
+                    },
                 )
             )
         else:
@@ -252,8 +332,8 @@ def evaluate(
 
     models = []
     for name in model_names:
-        filename, loader = MODEL_REGISTRY[name]
-        model, info = loader(models_dir / filename)
+        spec = MODEL_REGISTRY[name]
+        model, info = spec.loader(models_dir / spec.filename)
         models.append(LoadedModel(name, model, info))
 
     results: dict[tuple[str, str], tuple[Metrics, Timing]] = {}
@@ -290,7 +370,8 @@ def evaluate(
         trained = m.info.get("trained_at", "?")
         n_train = m.info.get("n_train")
         warn = (
-            " ⚠ model güncel train kümesiyle eğitilmemiş; `python -m train_baseline` çalıştır"
+            f" ⚠ model güncel train kümesiyle eğitilmemiş; {MODEL_REGISTRY[m.name].train_hint} "
+            "ile yeniden eğit"
             if n_train is not None and n_train != len(train_rows)
             else ""
         )
@@ -300,7 +381,7 @@ def evaluate(
         "",
         "## Özet",
         "",
-        "| Test seti | Model | n | Accuracy | Macro-F1 | ms/yorum (toplu) "
+        "| Test seti | Yöntem | n | Accuracy | Macro-F1 | ms/yorum (toplu) "
         "| ms/yorum (tekil, medyan) |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
@@ -311,6 +392,19 @@ def evaluate(
                 f"| {eval_set.title} | {m.name} | {metrics.n} | {pct(metrics.accuracy)} "
                 f"| {f3(metrics.macro_f1)} | {timing.batch_ms:.3f} | {timing.single_ms:.3f} |"
             )
+        for name in eval_set.baselines:
+            metrics = baseline_metrics(eval_set, name)
+            if metrics:
+                lines.append(
+                    f"| {eval_set.title} | {name} (baseline) | {metrics.n} "
+                    f"| {pct(metrics.accuracy)} | {f3(metrics.macro_f1)} | — | — |"
+                )
+    lines += [
+        "",
+        "Baseline'lar model değildir: *puan etiketi* = 1-2 negative, 3 neutral, 4-5 positive; "
+        "*Gemini* = Gemini'nin etiketi (yalnızca gold setinde; analizi bitmemiş yorumlar hariç). "
+        "Model süreleri CPU'da ölçülür.",
+    ]
     for line in skipped:
         lines.append(f"\n_{line}_")
 
@@ -322,6 +416,11 @@ def evaluate(
             metrics, _ = results[(eval_set.key, m.name)]
             lines += ["", f"### {m.name}", ""]
             lines += metrics_tables(metrics)
+        for name in eval_set.baselines:
+            metrics = baseline_metrics(eval_set, name)
+            if metrics:
+                lines += ["", f"### {name} (baseline)", ""]
+                lines += metrics_tables(metrics)
 
     lines += [
         "",
@@ -331,8 +430,6 @@ def evaluate(
         "| --- | --- | --- | --- | --- |",
     ]
     if gold:
-        gemini = read_id_column(data_dir / "heldout_gemini.csv", "sentiment_label")
-        ratings = read_id_column(data_dir / "sample_300_key.csv", "rating")
         with_gemini = [r for r in gold if int(r["id"]) in gemini]
         if with_gemini:
             lines.append(
@@ -372,14 +469,14 @@ def evaluate(
 
 
 def available_models(models_dir: Path) -> list[str]:
-    return [
-        name for name, (filename, _) in MODEL_REGISTRY.items() if (models_dir / filename).exists()
-    ]
+    return [name for name, spec in MODEL_REGISTRY.items() if (models_dir / spec.filename).exists()]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--models", nargs="+", choices=sorted(MODEL_REGISTRY))
+    parser.add_argument(
+        "--model", "--models", dest="models", nargs="+", choices=sorted(MODEL_REGISTRY)
+    )
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--models-dir", type=Path, default=MODELS_DIR)
     parser.add_argument("--output", type=Path, default=RESULTS_MD)
@@ -390,11 +487,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("dataset.csv yok; önce: python -m export_dataset")
         return 1
     names = args.models or available_models(args.models_dir)
-    missing = [n for n in names if not (args.models_dir / MODEL_REGISTRY[n][0]).exists()]
+    missing = [n for n in names if not (args.models_dir / MODEL_REGISTRY[n].filename).exists()]
     if not names or missing:
-        print(
-            f"Model dosyası yok ({', '.join(missing) or 'hiçbiri'}); önce: python -m train_baseline"
-        )
+        for name in missing or MODEL_REGISTRY:
+            spec = MODEL_REGISTRY[name]
+            print(f"{name}: {args.models_dir / spec.filename} yok; önce {spec.train_hint}")
         return 1
 
     report = evaluate(names, args.data_dir, args.models_dir, args.random_state)

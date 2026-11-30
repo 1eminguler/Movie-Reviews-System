@@ -85,8 +85,9 @@ baştan yazılır.
 - **train_baseline:** `TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, min_df=2)` +
   `LogisticRegression(class_weight="balanced", max_iter=2000)`; yalnızca train kısmıyla, Gemini
   etiketleriyle eğitilir.
-- **evaluate:** `--models` ile model türü seçilir (varsayılan: dosyası olan tüm modeller; yeni model
-  `MODEL_REGISTRY`'ye eklenir). Her test setinde accuracy, macro-F1, sınıf bazında
+- **evaluate:** `--model tfidf_lr xlmr` ile model türü seçilir (varsayılan: dosyası olan tüm
+  modeller; yeni model `MODEL_REGISTRY`'ye eklenir). Özet tabloda modellerin yanında baseline'lar da
+  yer alır: puandan türetilen etiket ve (gold setinde) Gemini. Her test setinde accuracy, macro-F1, sınıf bazında
   precision/recall/F1, karışıklık matrisi ve yorum başına CPU tahmin süresi (toplu ve tekil):
   - a) validation (Gemini etiketi doğru kabul edilir)
   - b) `data/gold_300.csv` — yoksa "etiketleme bekleniyor"; `unresolved` satırlar hariç
@@ -96,6 +97,56 @@ baştan yazılır.
   - Sonuç `results.md`'ye yazılır (başta veri tarihi ve satır sayıları). Model eski train kümesiyle
     eğitilmişse uyarı verir.
 
+## 4. XLM-RoBERTa ince ayarı (Google Colab, T4 GPU)
+
+Eğitim `train_xlmr.ipynb` ile Colab'da yapılır (lokalde GPU yok). Notebook, `split.py` (film
+bölmesi) ve `xlmr_text.py` (baş+son kırpma, etiket eşlemesi) dosyalarını **birebir** taşır;
+`tests/test_notebook.py` bu eşleşmeyi denetler. Bu iki dosyayı değiştirirsen notebook'taki
+"Ortak kod" hücresini de güncelle.
+
+**Ayarlar:** `xlm-roberta-base`, 3 sınıf, `max_length` 256 (uzun yorumlarda baştan ~%25, kalanı
+sondan), fp16, 3 epoch, lr 2e-5, batch 16, warmup %10, sınıf ağırlıklı loss. En iyi checkpoint
+validation macro-F1'e göre seçilir (en iyi + son checkpoint tutulur, `save_total_limit=2`).
+
+**Varsayılan mod `DATA_SOURCE = "upload"`, Drive kullanılmaz:** veri `/content/data`'ya yüklenir,
+checkpoint'ler `/content/checkpoints/xlmr` altına yazılır. Oturum koparsa `/content` silinir ve eğitim
+baştan başlar. Kalıcı checkpoint istenirse isteğe bağlı `DATA_SOURCE = "drive"` modu var: veri ve
+checkpoint'ler `MyDrive/movie-reviews-ml/` altında tutulur, Drive'da ~8 GB boş yer gerekir.
+
+1. Lokalde güncel veriyi üret: `python -m export_dataset` (gerekirse `python -m train_baseline`).
+2. [colab.research.google.com](https://colab.research.google.com) → *File → Upload notebook* →
+   `ml/train_xlmr.ipynb`.
+3. **Runtime → Change runtime type → T4 GPU** → *Save*.
+4. **Runtime → Run all.** 5. hücre bir dosya seçici açar: `ml/data/dataset.csv` dosyasını seç
+   (+ varsa `gold_300.csv`, `heldout_gemini.csv`, `turkish_eval.csv`; hepsini aynı anda seçebilirsin).
+   Drive izni **istenmez**. Tahmini toplam süre ~35–50 dk; eğitim kısmı ~25–40 dk.
+   - Sekmeyi açık tut; oturum koparsa dosyaları yeniden yükleyip *Run all* (eğitim baştan).
+   - Yalnızca *Runtime → Restart session* yapıldıysa `/content` durur; *Run all* ile eğitim son
+     checkpoint'ten devam eder (sıfırdan istersen `RESUME = False`).
+5. 10. hücre en iyi modeli `/content/xlmr.zip` olarak paketler (~1 GB). Zip'in kökünde model,
+   tokenizer, `config.json`, `label_map.json` ve `training_info.json` bulunur.
+6. 11. hücre zip'i `files.download` ile tarayıcıya indirir. İndirme başlamazsa sol paneldeki
+   *Files* → `/content/xlmr.zip` → sağ tık → *Download*. **Oturumu kapatmadan önce indir.**
+7. Lokalde zip'i `ml/models/xlmr/` klasörüne aç ve değerlendir (`models/` `.gitignore`'da):
+
+```powershell
+Expand-Archive xlmr.zip -DestinationPath models\xlmr -Force
+python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements-xlmr.txt
+python -m evaluate --model tfidf_lr xlmr
+```
+
+`results.md`'de TF-IDF, XLM-R, puan baseline'ı ve (gold varsa) Gemini yan yana yer alır. XLM-R CPU'da
+çalışır; süreler CPU içindir. Model başka bir `dataset.csv` ile eğitildiyse (`n_train` farklıysa)
+rapor uyarı verir.
+
+**Lokal duman testi** (GPU'suz; küçük model, 64 yorum, 2 adım; ~30 sn):
+
+```powershell
+$env:XLMR_SMOKE_TEST = "1"; $env:XLMR_WORK_DIR = "$env:TEMP\xlmr_smoke"
+python -c "import nbformat; from nbclient import NotebookClient; nb = nbformat.read('train_xlmr.ipynb', 4); NotebookClient(nb, timeout=900).execute(); print('OK')"
+```
+
 ## Testler
 
 ```powershell
@@ -103,7 +154,8 @@ python -m pytest
 python -m ruff check .
 ```
 
-Testler DB'ye bağlanmaz.
+Testler DB'ye bağlanmaz. `tests/test_evaluate_xlmr.py` torch + transformers kurulu değilse atlanır
+(`requirements-xlmr.txt`).
 
 ## Repo kuralları
 
