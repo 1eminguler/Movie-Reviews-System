@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -17,6 +18,8 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_TIMEOUT_SECONDS: float = 10
     GEMINI_BATCH_TIMEOUT_SECONDS: float = 60
+    # Bayesian ağırlıklı sıralamada m: ortalamaya bu kadar yorumluk 'genel ortalama' eklenir
+    WEIGHTED_RATING_MIN_REVIEWS: int = Field(default=5, ge=0)
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
 
