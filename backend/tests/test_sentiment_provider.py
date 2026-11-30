@@ -14,17 +14,20 @@ from app.services.sentiment import (
     SentimentError,
     SentimentRateLimitError,
     SentimentResult,
+    SentimentTransientError,
     build_sentiment_provider,
 )
+from app.services.sentiment.provider import build_http_options
 
 
-def make_provider(*, text=None, raises=None, model="test-model"):
+def make_provider(*, text=None, raises=None, model="test-model", batch_timeout_ms=None):
     client = MagicMock()
     if raises is not None:
         client.models.generate_content.side_effect = raises
     else:
         client.models.generate_content.return_value = SimpleNamespace(text=text)
-    return GeminiProvider(client=client, model=model), client
+    provider = GeminiProvider(client=client, model=model, batch_timeout_ms=batch_timeout_ms)
+    return provider, client
 
 
 def api_error(code, status):
@@ -87,22 +90,60 @@ def test_rate_limit_raises_rate_limit_error():
         provider.analyze("Bir yorum")
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [
-        api_error(500, "INTERNAL"),
-        api_error(400, "INVALID_ARGUMENT"),
-        httpx.ReadTimeout("timed out"),
-        httpx.ConnectError("no route"),
-    ],
-)
-def test_api_timeout_and_network_errors_raise_sentiment_error(exc):
+TRANSIENT_ERRORS = [
+    api_error(500, "INTERNAL"),
+    api_error(502, "BAD_GATEWAY"),
+    api_error(503, "UNAVAILABLE"),
+    api_error(504, "DEADLINE_EXCEEDED"),
+    httpx.ReadTimeout("timed out"),
+    httpx.ConnectTimeout("timed out"),
+    httpx.ConnectError("no route"),
+    httpx.RemoteProtocolError("server disconnected"),
+]
+
+PERMANENT_API_ERRORS = [
+    api_error(400, "INVALID_ARGUMENT"),
+    api_error(403, "PERMISSION_DENIED"),
+    api_error(404, "NOT_FOUND"),
+]
+
+
+@pytest.mark.parametrize("method", ["analyze", "analyze_batch"])
+@pytest.mark.parametrize("exc", TRANSIENT_ERRORS)
+def test_server_timeout_and_network_errors_are_transient(exc, method):
+    provider, _ = make_provider(raises=exc)
+
+    with pytest.raises(SentimentTransientError) as info:
+        call(provider, method)
+
+    assert not isinstance(info.value, SentimentRateLimitError)
+
+
+@pytest.mark.parametrize("method", ["analyze", "analyze_batch"])
+@pytest.mark.parametrize("exc", PERMANENT_API_ERRORS)
+def test_client_errors_are_permanent(exc, method):
     provider, _ = make_provider(raises=exc)
 
     with pytest.raises(SentimentError) as info:
-        provider.analyze("Bir yorum")
+        call(provider, method)
 
-    assert not isinstance(info.value, SentimentRateLimitError)
+    assert not isinstance(info.value, (SentimentTransientError, SentimentRateLimitError))
+
+
+@pytest.mark.parametrize("method", ["analyze", "analyze_batch"])
+def test_rate_limit_is_not_transient(method):
+    provider, _ = make_provider(raises=api_error(429, "RESOURCE_EXHAUSTED"))
+
+    with pytest.raises(SentimentRateLimitError) as info:
+        call(provider, method)
+
+    assert not isinstance(info.value, SentimentTransientError)
+
+
+def call(provider, method):
+    if method == "analyze":
+        return provider.analyze("Bir yorum")
+    return provider.analyze_batch([(1, "Bir yorum")])
 
 
 def settings(**overrides):
@@ -112,6 +153,7 @@ def settings(**overrides):
         "GEMINI_MODEL": "gem-x",
         "GOOGLE_API_KEY": "fake-key",
         "GEMINI_TIMEOUT_SECONDS": 7,
+        "GEMINI_BATCH_TIMEOUT_SECONDS": 45,
     }
     return Settings(_env_file=None, **{**values, **overrides})
 
@@ -122,6 +164,24 @@ def test_build_provider_uses_settings():
     assert isinstance(provider, GeminiProvider)
     assert provider.model == "gem-x"
     assert provider.timeout_ms == 7000
+    assert provider.batch_timeout_ms == 45_000
+
+
+def test_client_timeout_is_single_review_timeout_and_sdk_retry_is_off():
+    options = build_http_options(settings())
+
+    assert options.timeout == 7000
+    # Yeniden denemeyi yalnızca toplu işleyici yapar; SDK'nın denemesi çift bekleme yaratır.
+    assert options.retry_options.attempts == 1
+
+
+def test_default_batch_timeout_is_60_seconds(monkeypatch):
+    monkeypatch.delenv("GEMINI_BATCH_TIMEOUT_SECONDS", raising=False)
+
+    config = Settings(_env_file=None, DATABASE_URL="postgresql+psycopg://x@y/z", SECRET_KEY="k")
+
+    assert config.GEMINI_BATCH_TIMEOUT_SECONDS == 60
+    assert config.GEMINI_TIMEOUT_SECONDS == 10
 
 
 @pytest.mark.parametrize("key", [None, ""])
@@ -209,28 +269,28 @@ def test_batch_missing_extra_duplicate_and_invalid_items_are_left_out():
 @pytest.mark.parametrize(
     "text", ["not json", "", None, '{"id": 1, "label": "positive", "score": 0.5}']
 )
-def test_batch_unparseable_response_raises_sentiment_error(text):
+def test_batch_unparseable_response_is_permanent_error(text):
     provider, _ = make_provider(text=text)
-
-    with pytest.raises(SentimentError):
-        provider.analyze_batch([(1, "Bir yorum")])
-
-
-def test_batch_rate_limit_raises_rate_limit_error():
-    provider, _ = make_provider(raises=api_error(429, "RESOURCE_EXHAUSTED"))
-
-    with pytest.raises(SentimentRateLimitError):
-        provider.analyze_batch([(1, "Bir yorum")])
-
-
-@pytest.mark.parametrize("exc", [api_error(500, "INTERNAL"), httpx.ReadTimeout("timed out")])
-def test_batch_other_errors_raise_sentiment_error(exc):
-    provider, _ = make_provider(raises=exc)
 
     with pytest.raises(SentimentError) as info:
         provider.analyze_batch([(1, "Bir yorum")])
 
-    assert not isinstance(info.value, SentimentRateLimitError)
+    assert not isinstance(info.value, SentimentTransientError)
+
+
+def test_batch_request_uses_batch_timeout_single_does_not():
+    provider, client = make_provider(text="[]", batch_timeout_ms=60_000)
+
+    provider.analyze_batch([(1, "Bir yorum")])
+    batch_config = client.models.generate_content.call_args.kwargs["config"]
+    client.models.generate_content.return_value = SimpleNamespace(
+        text='{"label": "neutral", "score": 0.5}'
+    )
+    provider.analyze("Bir yorum")
+    single_config = client.models.generate_content.call_args.kwargs["config"]
+
+    assert batch_config.http_options.timeout == 60_000
+    assert single_config.http_options is None
 
 
 def test_unavailable_provider_batch_fails():

@@ -12,6 +12,7 @@ from app.services.sentiment import (
     SentimentError,
     SentimentRateLimitError,
     SentimentResult,
+    SentimentTransientError,
     UnavailableProvider,
 )
 
@@ -120,9 +121,9 @@ def test_missing_ids_stay_pending_others_are_written(db, movie, sentiment, execu
     assert summary.remaining_pending == 1
 
 
-def test_other_error_marks_only_that_batch_failed(db, movie, sentiment, execute):
+def test_corrupt_response_marks_only_that_batch_failed_without_retry(db, movie, sentiment, execute):
     reviews = [add_review(db, movie, f"yorum {i}") for i in range(4)]
-    sentiment.batch_errors = {0: SentimentError("Gemini API hatası (500)")}
+    sentiment.batch_errors = {0: SentimentError("Gemini geçersiz yanıt döndürdü")}
 
     summary = execute(batch_size=2)
 
@@ -133,6 +134,8 @@ def test_other_error_marks_only_that_batch_failed(db, movie, sentiment, execute)
         "done",
     ]
     assert (summary.processed, summary.done, summary.failed) == (4, 2, 2)
+    assert len(sentiment.batch_calls) == 2
+    assert (summary.transient_errors, summary.retries) == (0, 0)
 
 
 def test_rate_limit_stops_without_marking_anything_failed(db, movie, sentiment, execute):
@@ -265,7 +268,7 @@ def test_text_changed_during_failed_batch_is_not_marked_failed(db, movie, sentim
         db.execute(update(Review).where(Review.id == review.id).values(review_text="Yeni metin"))
 
     sentiment.before_return = edit_text
-    sentiment.batch_errors = {0: SentimentError("500")}
+    sentiment.batch_errors = {0: SentimentError("Gemini geçersiz yanıt döndürdü")}
 
     summary = execute()
 
@@ -279,22 +282,172 @@ def test_summary_is_printed(db, movie, sentiment, execute, capsys):
     execute()
 
     out = capsys.readouterr().out
-    for word in ("İşlenen", "done", "failed", "Kalan pending", "Süre"):
+    for word in (
+        "İşlenen",
+        "done",
+        "failed",
+        "geçici hata",
+        "yeniden deneme",
+        "Kalan pending",
+        "Süre",
+        "bu batch'te pending kalan: 0",
+    ):
         assert word in out
 
 
-@pytest.mark.parametrize(
-    ("errors", "expected"), [({}, 0), ({0: SentimentRateLimitError("429")}, 2)]
-)
-def test_main_exit_codes(db, movie, sentiment, monkeypatch, errors, expected):
-    add_review(db, movie, "yorum")
-    sentiment.batch_errors = errors
+def test_default_batch_size_is_10():
+    assert Options().batch_size == 10
+
+
+# --- Geçici hatalar (5xx, timeout, ağ) ----------------------------------------------
+
+
+def transient(message="Gemini API hatası (503)"):
+    return SentimentTransientError(message)
+
+
+def within_jitter(actual, base):
+    return base * 0.8 <= actual <= base * 1.2
+
+
+def test_transient_error_is_retried_with_backoff_then_succeeds(db, movie, sentiment, execute):
+    review = add_review(db, movie, "yorum")
+    sentiment.batch_errors = {0: transient(), 1: transient()}
+
+    summary = execute()
+
+    assert len(sentiment.batch_calls) == 3
+    assert status_of(db, review).sentiment_status == "done"
+    assert (summary.done, summary.failed, summary.left_pending) == (1, 0, 0)
+    assert (summary.transient_errors, summary.retries) == (2, 2)
+    assert len(execute.sleeps) == 2
+    assert within_jitter(execute.sleeps[0], 5)
+    assert within_jitter(execute.sleeps[1], 15)
+
+
+def test_transient_error_four_times_leaves_batch_pending(db, movie, sentiment, execute):
+    reviews = [add_review(db, movie, f"yorum {i}") for i in range(2)]
+    sentiment.batch_errors = {i: transient() for i in range(4)}
+
+    summary = execute()
+
+    assert len(sentiment.batch_calls) == 4
+    assert all(status_of(db, r) == ("pending", None, None) for r in reviews)
+    assert (summary.done, summary.failed, summary.left_pending) == (0, 0, 2)
+    assert (summary.transient_errors, summary.retries) == (4, 3)
+    assert len(execute.sleeps) == 3
+    assert all(within_jitter(s, base) for s, base in zip(execute.sleeps, (5, 15, 45)))
+    assert summary.remaining_pending == 2
+    assert not summary.service_unavailable
+
+
+def test_timeout_leaves_batch_pending_and_next_batch_continues(db, movie, sentiment, execute):
+    reviews = [add_review(db, movie, f"yorum {i}") for i in range(4)]
+    timeout = SentimentTransientError("Gemini'ye ulaşılamadı: ReadTimeout")
+    sentiment.batch_errors = {i: timeout for i in range(4)}
+
+    summary = execute(batch_size=2)
+
+    assert [status_of(db, r).sentiment_status for r in reviews] == [
+        "pending",
+        "pending",
+        "done",
+        "done",
+    ]
+    assert (summary.done, summary.failed, summary.left_pending) == (2, 0, 2)
+
+
+def test_three_consecutive_transient_batches_stop_the_run(db, movie, sentiment, execute, capsys):
+    reviews = [add_review(db, movie, f"yorum {i}") for i in range(8)]
+    sentiment.batch_errors = {i: transient() for i in range(12)}
+
+    summary = execute(batch_size=2)
+
+    assert len(sentiment.batch_calls) == 12
+    assert reviews[6].id not in sent_ids(sentiment)
+    assert all(status_of(db, r).sentiment_status == "pending" for r in reviews)
+    assert summary.service_unavailable
+    assert (summary.failed, summary.left_pending, summary.remaining_pending) == (0, 6, 8)
+    assert "Üst üste 3 batch" in capsys.readouterr().out
+
+
+def test_successful_batch_resets_transient_streak(db, movie, sentiment, execute):
+    reviews = [add_review(db, movie, f"yorum {i}") for i in range(4)]
+    # batch 1: çağrı 0-3 geçici, batch 2: 4 başarılı, batch 3: 5-8 geçici, batch 4: 9-12 geçici
+    sentiment.batch_errors = {i: transient() for i in [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]}
+
+    summary = execute(batch_size=1)
+
+    assert len(sentiment.batch_calls) == 13
+    assert not summary.service_unavailable
+    assert [status_of(db, r).sentiment_status for r in reviews] == [
+        "pending",
+        "done",
+        "pending",
+        "pending",
+    ]
+
+
+def test_rate_limit_during_retry_still_stops_without_failing(db, movie, sentiment, execute):
+    review = add_review(db, movie, "yorum")
+    sentiment.batch_errors = {0: transient(), 1: SentimentRateLimitError("429")}
+
+    summary = execute()
+
+    assert len(sentiment.batch_calls) == 2
+    assert summary.rate_limited
+    assert status_of(db, review).sentiment_status == "pending"
+    assert summary.failed == 0
+
+
+def test_keyboard_interrupt_leaves_current_batch_pending_and_prints_summary(
+    db, movie, sentiment, execute, capsys
+):
+    reviews = [add_review(db, movie, f"yorum {i}") for i in range(4)]
+    sentiment.batch_errors = {1: KeyboardInterrupt()}
+
+    summary = execute(batch_size=2)
+
+    assert summary.interrupted
+    assert [status_of(db, r).sentiment_status for r in reviews] == [
+        "done",
+        "done",
+        "pending",
+        "pending",
+    ]
+    assert summary.remaining_pending == 2
+    out = capsys.readouterr().out
+    assert "Ctrl+C" in out
+    assert "İşlenen: 2" in out
+
+
+# --- main() -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def patched_main(db, sentiment, monkeypatch):
     monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
     monkeypatch.setattr(
         "app.scripts.analyze_pending.build_sentiment_provider", lambda settings: sentiment
     )
+    monkeypatch.setattr("app.scripts.analyze_pending.time.sleep", lambda seconds: None)
 
-    assert main(["--movie-id", str(movie.id), "--sleep", "0"]) == expected
+
+@pytest.mark.parametrize(
+    ("errors", "expected"),
+    [
+        ({}, 0),
+        ({0: SentimentRateLimitError("429")}, 2),
+        ({i: SentimentTransientError("503") for i in range(12)}, 3),
+        ({0: KeyboardInterrupt()}, 130),
+    ],
+)
+def test_main_exit_codes(db, movie, sentiment, patched_main, errors, expected):
+    for i in range(3):
+        add_review(db, movie, f"yorum {i}")
+    sentiment.batch_errors = errors
+
+    assert main(["--movie-id", str(movie.id), "--batch-size", "1", "--sleep", "0"]) == expected
 
 
 def test_main_without_api_key_refuses_to_run(db, movie, monkeypatch):

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: str | None = None
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_TIMEOUT_SECONDS: float = 10
+    GEMINI_BATCH_TIMEOUT_SECONDS: float = 60
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
 

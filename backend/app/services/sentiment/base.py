@@ -24,6 +24,10 @@ class SentimentRateLimitError(SentimentError):
     """Sağlayıcı kotası doldu (HTTP 429); daha sonra yeniden denenebilir."""
 
 
+class SentimentTransientError(SentimentError):
+    """Geçici hata (5xx, timeout, ağ); kısa süre sonra yeniden denenebilir."""
+
+
 class SentimentProvider(Protocol):
     def analyze(self, text: str) -> SentimentResult: ...
 
@@ -31,7 +35,8 @@ class SentimentProvider(Protocol):
         """Birden çok yorumu tek istekte analiz eder.
 
         Yanıtta olmayan id'ler sonuçta yer almaz (pending kalır). Kota dolarsa
-        SentimentRateLimitError, diğer hatalarda SentimentError fırlatılır.
+        SentimentRateLimitError, 5xx/timeout/ağ hatasında SentimentTransientError,
+        geçersiz yanıt gibi kalıcı hatalarda SentimentError fırlatılır.
         """
         ...
 
