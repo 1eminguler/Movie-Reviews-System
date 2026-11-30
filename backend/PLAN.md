@@ -226,7 +226,7 @@ VIEW movie_details     # film listesi/detayı buradan okunur; her film TEK satı
 
 ---
 
-## FAZ 5 — Gemini Duygu Analizi ⭐ (ara rapor için kritik) — 5.1–5.3 ✓
+## FAZ 5 — Gemini Duygu Analizi ⭐ (ara rapor için kritik) — 5.1–5.4 ✓
 
 ### 5.1 — Gemini client ✓
 - **Model seçimi:** `GEMINI_MODEL=gemini-3.5-flash-lite` (Settings varsayılanı da bu). Ücretsiz katmanda aynı Türkçe yorumla ölçüldü:
@@ -262,13 +262,23 @@ Yorum: """<REVIEW_TEXT>"""
 - **Yapılacaklar:** `GET reviews` yanıtında `sentiment_label`, `sentiment_score`, `sentiment_status` dönsün (frontend `pending`/`failed`/`skipped` için uygun durum gösterir). (İsteğe bağlı: film düzeyinde positive/neutral/negative dağılımı için ayrı uç.)
 - **Kabul:** Frontend sentiment'i okuyabiliyor.
 
-### 5.4 — (Opsiyonel, MVP'ye dahil değil) Bekleyen yorumlar için toplu işleyici
-- **Yapılacaklar:** Seed'deki 13.757 yorum `pending` durumda. `pending` (ve isteğe bağlı `failed`) yorumları `created_at` sırasıyla (kısmi indeks `idx_reviews_pending_sentiment`) alıp `analyze()`'dan geçiren bir script/komut. Tüm yorumları tek seferde işlemez:
-  - `--limit N` (varsayılan **200**): bir çalıştırmada en fazla N yorum işlenir.
-  - `--movie-id ID`: yalnızca o filmin bekleyen yorumları işlenir.
-  - **Rate limit:** istekler arasında bekleme (süre config'ten, Gemini ücretsiz kotasına göre).
-  - **429 gelince:** script durur (o yorum `failed` yazılmaz, `pending` kalır); sonraki çalıştırma kaldığı yerden devam eder. İlerleme ayrıca tutulmaz, `sentiment_status` zaten kaldığı yeri gösterir.
-- **Kabul:** `--limit` ve `--movie-id` çalışıyor; 429'da script `pending` yorumlara dokunmadan duruyor, tekrar çalıştırınca işlenmemiş yorumlardan devam ediyor (mock'lu testle).
+### 5.4 — Bekleyen yorumlar için toplu işleyici ✓ (`python -m app.scripts.analyze_pending`)
+- **Amaç:** Seed'deki 13.757 `pending` yorumu Gemini ücretsiz kotasını aşmadan, birden çok çalıştırmaya yayarak işlemek. Ara rapor 5.2: *several reviews in one request, limit the number of reviews per run, prioritise popular films, stop without marking any review as failed when the quota is exceeded (HTTP 429), next run continues where the previous one stopped.*
+- **Toplu istek:** `SentimentProvider.analyze_batch(items: list[tuple[int, str]]) -> dict[int, SentimentResult]`. `GeminiProvider` N yorumu tek istekte JSON listesi olarak gönderir; `response_schema = list[SentimentBatchItem]` (`[{id, label, score}]`). Yanıtta olmayan, istenmemiş, birden çok kez dönen ya da geçersiz öğeler yazılmaz → o yorumlar `pending` kalır; diğerleri yazılır. `UnavailableProvider` her zaman `SentimentError` fırlatır (CLI anahtarsız çalışmayı reddeder, exit 1).
+- **Seçenekler:** `--limit` (200), `--batch-size` (20), `--movie-id`, `--retry-failed` (`failed`'ları da al), `--dry-run` (Gemini çağrılmaz, DB'ye yazılmaz; seçimi film bazında gösterir), `--sleep` (batch'ler arası, 4 sn).
+- **Seçim:** `sentiment_status = 'pending'` (kısmi indeks `idx_reviews_pending_sentiment`), sıra `movies.review_count DESC, reviews.id` (popüler filmler önce). En fazla `--limit` yorum çalıştırma başında tek sorguyla seçilir, sonra batch'lere bölünür (yanıtsız kalan yorum aynı çalıştırmada tekrar seçilmez).
+- **Yazma:** 5.2'deki yarış koruması (`WHERE id = :id AND review_text = :text`); analiz sürerken metni değişen/silinen yorum ne `done` ne `failed` yazılır.
+- **Hatalar:** 429 → hiçbir yorum `failed` yapılmadan durur, özet yazılır, **exit 2**; önceki batch'lerin sonuçları kalır. Diğer hatalar → yalnızca o batch `failed`, sonraki batch'e geçilir. İlerleme ayrıca tutulmaz; kaldığı yeri `sentiment_status` gösterir.
+- **Özet:** işlenen, done, failed, pending kalan (yanıtsız/metni değişti), kalan toplam pending, süre.
+- **Testler:** `tests/test_sentiment_provider.py` (batch başarı, eksik/fazla/çift/geçersiz id, 429, diğer hatalar), `tests/integration/test_analyze_pending.py` (batch'leme + sleep, eksik id, 429'da durma ve devam, popüler-film-önce, `--limit`/`--movie-id`/`--retry-failed`/`--dry-run`, yarış koruması, exit kodları). Gerçek API yok.
+- **Gerçek Gemini ile ölçüm** (`--limit 40 --batch-size 20`, `gemini-3.5-flash-lite`): 2 istek, 9,2 sn, 40/40 `done`. Etiketler: 24 positive, 6 neutral, 10 negative.
+
+  | rating | positive | neutral | negative | toplam |
+  | --- | --- | --- | --- | --- |
+  | 1–2 | 0 | 0 | 6 | 6 |
+  | 3 | 1 | 4 | 3 | 8 |
+  | 4–5 | 23 | 2 | 1 | 26 |
+
 - **Not:** TMDB'den gelen seed yorumlarının kalıcılığı Zeliha ile netleşecek.
 
 > **Sentiment provider soyutlaması (önemli):** `analyze()`'ı bir arayüz arkasına koy (örn. `SentimentProvider` → `GeminiProvider`). Böylece Faz 7'de kendi modeline geçiş tek satır konfig olur.
@@ -282,7 +292,7 @@ Yorum: """<REVIEW_TEXT>"""
 ### 6.1 — Testler ✓
 - **Yapılacaklar:** pytest ile auth, inceleme ekleme (409 dahil), filtreler, ortalama trigger'ı, `sentiment_status` geçişleri, sentiment (Gemini **mock'lu**). Testler gerçek PostgreSQL'e karşı çalışır (trigger/view SQLite'ta yok); test DB'si `db/database/schema.sql` ile kurulur, her test transaction içinde çalışıp geri alınır. Mocking CEN315 Test Engineering ile birebir örtüşür.
 - **Yapı:** `tests/` birim testleri (DB'siz `client` fixture'ı; DB'ye dokunursa test düşer), `tests/integration/` gerçek PostgreSQL (`@pytest.mark.integration`, `TEST_DATABASE_URL` yoksa skip). `tests/conftest.py` `GOOGLE_API_KEY`'i zorla boşaltır: hiçbir test gerçek Gemini'ye çıkmaz.
-- **Kabul:** `pytest` yeşil (217 test).
+- **Kabul:** `pytest` yeşil (246 test).
 
 **Gemini mock'u (dependency override + FakeProvider, `tests/integration/conftest.py`):**
 ```python

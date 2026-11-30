@@ -1,4 +1,5 @@
 from app.services.sentiment.base import (
+    SentimentBatchItem,
     SentimentError,
     SentimentProvider,
     SentimentRateLimitError,
@@ -11,6 +12,7 @@ from app.services.sentiment.tasks import analyze_review
 
 __all__ = [
     "GeminiProvider",
+    "SentimentBatchItem",
     "SentimentError",
     "SentimentProvider",
     "SentimentRateLimitError",
