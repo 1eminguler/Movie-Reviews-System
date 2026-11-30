@@ -42,7 +42,7 @@ Detaylı adım adım faz planı: `backend/PLAN.md` (gerektiğinde oku).
 ## API kontratı (frontend/Emin ile sözleşme — değiştirirsen haber ver)
 Kaynak: `frontend/src/types.ts` (yanıt şekilleri ve query parametre adları birebir). Ayrıntı: `PLAN.md` bölüm 4.
 - `POST /auth/register` (çakışma → 409), `POST /auth/login` (OAuth2 form → bearer token), `GET /users/me`
-- `GET /movies` → `Paginated[Movie]`: `search`, `genre_id`, `director_id`, `year_min/max`, `runtime_min/max`, `certification`, `language`, `sort` (`avg_rating`|`review_count`|`release_date`|`title`), `order` (`asc`|`desc`), `page`, `page_size` (1–100)
+- `GET /movies` → `Paginated[Movie]`: `search`, `genre_id`, `director_id`, `year_min/max`, `runtime_min/max`, `certification`, `language`, `sort` (`avg_rating`|`review_count`|`release_date`|`title`|`weighted_rating`; varsayılan `avg_rating`), `order` (`asc`|`desc`), `page`, `page_size` (1–100)
 - `GET /movies/{id}` → `Movie` (yoksa 404 "Film bulunamadı")
 - `GET /genres` → `Genre[]`; `GET /directors?search=&limit=` → `Director[]` (limit 1–50)
 - `POST /movies/{id}/reviews` (rating zorunlu 1–5, `review_text` opsiyonel; ikinci yorum → 409), `GET /movies/{id}/reviews` (+ `username`)

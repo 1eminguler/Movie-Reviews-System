@@ -3,6 +3,8 @@ from datetime import date
 import pytest
 from sqlalchemy import event
 
+from app.core.config import get_settings
+from app.main import app
 from app.models import Director, Genre, Movie, Review, User
 
 pytestmark = pytest.mark.integration
@@ -232,6 +234,76 @@ def statements(test_engine):
 
 def test_list_uses_one_count_and_one_page_query(client, catalog, statements):
     client.get(f"/movies?genre_id={catalog['genres']['drama']}&page_size=100")
+
+    selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+    assert len(selects) == 2
+
+
+@pytest.fixture
+def weighted_catalog(db):
+    """Bayesian sıralama için 4 film (m = 5, C = 103 / 24 ≈ 4.29).
+
+    | film   | puanlar         | R    | v  | W     |
+    | Crowd  | 12×5, 8×4       | 4.60 | 20 | ≈4.54 |
+    | Solo   | 5               | 5.00 | 1  | ≈4.41 |
+    | Low    | 2, 2, 2         | 2.00 | 3  | ≈3.43 |
+    | Empty  | -               | -    | 0  | -     |
+    """
+    films = {
+        name: Movie(tmdb_id=910_000 + n, title=name)
+        for n, name in enumerate(["Crowd", "Solo", "Low", "Empty"])
+    }
+    users = [
+        User(username=f"wr_{i}", email=f"wr_{i}@example.com", password_hash="x")
+        for i in range(20)
+    ]
+    db.add_all([*films.values(), *users])
+    db.flush()
+    ratings = {"Crowd": [5] * 12 + [4] * 8, "Solo": [5], "Low": [2, 2, 2]}
+    db.add_all([
+        Review(movie_id=films[name].id, user_id=users[i].id, rating=rating)
+        for name, values in ratings.items()
+        for i, rating in enumerate(values)
+    ])
+    db.flush()
+    return {"movies": {name: movie.id for name, movie in films.items()}, "user_id": users[0].id}
+
+
+def test_weighted_rating_puts_many_reviews_above_single_perfect(client, weighted_catalog):
+    assert titles(client, "sort=avg_rating") == ["Solo", "Crowd", "Low", "Empty"]
+    assert titles(client, "sort=weighted_rating") == ["Crowd", "Solo", "Low", "Empty"]
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [("desc", ["Crowd", "Solo", "Low", "Empty"]), ("asc", ["Low", "Solo", "Crowd", "Empty"])],
+)
+def test_weighted_rating_order_keeps_unreviewed_last(client, weighted_catalog, order, expected):
+    assert titles(client, f"sort=weighted_rating&order={order}") == expected
+
+
+def test_weighted_rating_ties_break_by_id(client, db, weighted_catalog):
+    twin = Movie(tmdb_id=910_100, title="Twin")
+    db.add(twin)
+    db.flush()
+    db.add(Review(movie_id=twin.id, user_id=weighted_catalog["user_id"], rating=5))
+    db.flush()
+
+    for order in ("desc", "asc"):
+        result = titles(client, f"sort=weighted_rating&order={order}")
+        assert result.index("Solo") + 1 == result.index("Twin")
+        assert result[-1] == "Empty"
+
+
+def test_weighted_rating_uses_min_reviews_setting(client, weighted_catalog):
+    settings = get_settings().model_copy(update={"WEIGHTED_RATING_MIN_REVIEWS": 0})
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    assert titles(client, "sort=weighted_rating") == ["Solo", "Crowd", "Low", "Empty"]
+
+
+def test_weighted_rating_uses_one_count_and_one_page_query(client, weighted_catalog, statements):
+    client.get("/movies?sort=weighted_rating")
 
     selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     assert len(selects) == 2
