@@ -104,7 +104,7 @@ VIEW movie_details     # film listesi/detayı buradan okunur; her film TEK satı
 | POST | `/auth/register` | Kayıt (username/email çakışması → 409) |
 | POST | `/auth/login` | Giriş → JWT |
 | GET | `/users/me` | Token'la kullanıcı |
-| GET | `/movies` | `Paginated[Movie]` (`movie_details`). Query: `search`, `genre_id`, `director_id`, `year_min`, `year_max`, `runtime_min`, `runtime_max`, `certification`, `language`, `sort` (`avg_rating` \| `review_count` \| `release_date` \| `title`, varsayılan `avg_rating`), `order` (`asc` \| `desc`, varsayılan `desc`), `page` (≥1), `page_size` (1–100, varsayılan 20) |
+| GET | `/movies` | `Paginated[Movie]` (`movie_details`). Query: `search`, `genre_id`, `director_id`, `year_min`, `year_max`, `runtime_min`, `runtime_max`, `certification`, `language`, `sort` (`avg_rating` \| `review_count` \| `release_date` \| `title` \| `weighted_rating`, varsayılan `avg_rating`), `order` (`asc` \| `desc`, varsayılan `desc`), `page` (≥1), `page_size` (1–100, varsayılan 20) |
 | GET | `/movies/{id}` | `Movie` (`movie_details`); yoksa 404 `"Film bulunamadı"` |
 | GET | `/genres` | `Genre[]`, ada göre sıralı |
 | GET | `/directors` | `Director[]`; `search`, `limit` (1–50, varsayılan 20) — filtre kutusundaki arama için |
@@ -192,6 +192,14 @@ VIEW movie_details     # film listesi/detayı buradan okunur; her film TEK satı
 - **Kabul:** DB'de ≥50 film. *Zeliha yapıyorsa bu adımı atla.*
 
 > Commit: `feat: Faz 3.1 film, tür ve yönetmen okuma uçları`.
+
+### 3.3 — Bayesian ağırlıklı sıralama ✓ (`sort=weighted_rating`, ara rapor 5.4)
+- **Neden:** `sort=avg_rating` ham ortalamaya göre sıralar; tek yorumu 5 puan olan filmler başa çıkar (örn. *Stagecoach* 5.0, 2 yorum).
+- **Formül:** `W = (v / (v + m)) · R + (m / (v + m)) · C`; v = `review_count`, R = `avg_rating`, C = tüm `reviews.rating` ortalaması, m = `WEIGHTED_RATING_MIN_REVIEWS` (varsayılan 5).
+- C, sayfa sorgusunun içinde tek skaler alt sorgu; istek başına hâlâ 2 sorgu (count + sayfa). Yanıt şemasına alan eklenmedi, yalnızca sıralama. Hesap API'de; DB'de kolon/view değişikliği yok.
+- Yorumsuz filmler (v = 0) her iki yönde sonda; eşitlikte `id`. Varsayılan sıralama (`avg_rating`) değişmedi.
+- **Gerçek DB (13.760 yorum, 14.708 film, C = 3.61, m = 5):** ilk 10 *Parasite* (4.60, 15 yorum), *The Matrix*, *Django Unchained*, *LOTR: Fellowship*… `avg_rating` ilk 10'u ise 1–3 yorumlu 5.0 filmler. `page_size=10` medyan süre: `weighted_rating` 26 ms, `avg_rating` 15 ms.
+- **Kabul:** 1 yorumlu 5.0 film, 20 yorumlu 4.6 filmin altında; v = 0 sonda; `order=asc/desc`; m ayardan okunur; geçersiz `sort` → 422; sorgu sayısı 2.
 
 ---
 
@@ -338,7 +346,7 @@ def test_post_with_text_marks_done(client, movie, user, sentiment):
 
 ## İleri faz notları (kod yok)
 
-- **Ağırlıklı ortalama (Bayesian) ile sıralama:** Şu an `sort=avg_rating` ham ortalamaya göre sıralıyor; tek yorumu 5 puan olan filmler listenin başına çıkıyor (örn. *Stagecoach* 5.0, 1 yorum). İleride `(v / (v + m)) · R + (m / (v + m)) · C` (v = yorum sayısı, R = film ortalaması, C = tüm filmlerin ortalaması, m = asgari yorum eşiği) ile ağırlıklı skor ve buna göre sıralama düşünülebilir. Kolon/hesap DB tarafında olacaksa Zeliha ile netleştirilir.
+- **Ağırlıklı ortalama (Bayesian) ile sıralama:** ✓ yapıldı → FAZ 3.3 (`sort=weighted_rating`). Frontend'de sıralama seçeneği olarak sunulması Emin'e bırakıldı.
 
 ---
 
@@ -375,6 +383,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES=60
 GOOGLE_API_KEY=buraya-gemini-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_TIMEOUT_SECONDS=10
+WEIGHTED_RATING_MIN_REVIEWS=5
 # TMDB_API_KEY=... (yalnızca ingest sana kalırsa)
 ```
 

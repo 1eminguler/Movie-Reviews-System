@@ -1,6 +1,10 @@
 import pytest
 
 ALLOWED = "geçersiz değer; izin verilenler:"
+SORT_DETAIL = (
+    f"sort: {ALLOWED} 'avg_rating', 'review_count', 'release_date', 'title' "
+    "veya 'weighted_rating'"
+)
 
 
 def assert_api_error(response):
@@ -17,7 +21,8 @@ def assert_api_error(response):
         ("page=0", "page: en az 1 olmalı"),
         ("page_size=0", "page_size: en az 1 olmalı"),
         ("page_size=101", "page_size: en fazla 100 olmalı"),
-        ("sort=foo", f"sort: {ALLOWED} 'avg_rating', 'review_count', 'release_date' veya 'title'"),
+        ("sort=foo", SORT_DETAIL),
+        ("sort=weighted", SORT_DETAIL),
         ("order=up", f"order: {ALLOWED} 'asc' veya 'desc'"),
         ("certification=X", f"certification: {ALLOWED} 'G', 'PG', 'PG-13', 'R' veya 'NC-17'"),
         ("year_min=0", "year_min: en az 1 olmalı"),

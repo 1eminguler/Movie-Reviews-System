@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Certification = Literal["G", "PG", "PG-13", "R", "NC-17"]
-MovieSort = Literal["avg_rating", "review_count", "release_date", "title"]
+MovieSort = Literal["avg_rating", "review_count", "release_date", "title", "weighted_rating"]
 
 
 class MovieRead(BaseModel):
