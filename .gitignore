@@ -57,6 +57,10 @@ Desktop.ini
 
 # ML model artefaktları (ml/data/*.xlsx ve *.csv repoda kalır)
 *.joblib
+# Yeniden üretilebilir eğitim verisi (python -m export_dataset)
+ml/data/dataset.csv
+ml/data/dataset_meta.json
+ml/data/heldout_gemini.csv
 ml/checkpoints/
 ml/models/
 
