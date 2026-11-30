@@ -1,13 +1,18 @@
 """Bekleyen yorumları toplu duygu analizinden geçirir (PLAN.md Faz 5.4).
 
-Kullanım: python -m app.scripts.analyze_pending [--limit 200] [--batch-size 20]
+Kullanım: python -m app.scripts.analyze_pending [--limit 200] [--batch-size 10]
           [--movie-id ID] [--retry-failed] [--dry-run] [--sleep 4]
 
-Çıkış kodu: 0 = tamamlandı, 1 = yapılandırma hatası, 2 = Gemini kotası doldu (429).
+Geçici hatalar (5xx, timeout, ağ) üstel beklemeyle yeniden denenir; tükenirse batch
+pending kalır. Kalıcı hatalar (geçersiz yanıt, 4xx) yalnızca o batch'i failed yapar.
+
+Çıkış kodu: 0 = tamamlandı, 1 = yapılandırma hatası, 2 = Gemini kotası doldu (429),
+3 = üst üste geçici hatalar (servis kötü durumda), 130 = Ctrl+C.
 İlerleme ayrıca tutulmaz: kaldığı yeri `sentiment_status = 'pending'` gösterir.
 """
 
 import argparse
+import random
 import sys
 import time
 from collections import Counter
@@ -25,15 +30,22 @@ from app.services.sentiment import (
     SentimentProvider,
     SentimentRateLimitError,
     SentimentResult,
+    SentimentTransientError,
     UnavailableProvider,
     build_sentiment_provider,
 )
+
+# Geçici hatada bekleme süreleri (sn), her biri ±%20 jitter'lı; sayısı = en fazla yeniden deneme.
+RETRY_DELAYS = (5.0, 15.0, 45.0)
+RETRY_JITTER = 0.2
+# Bu kadar batch üst üste geçici hatayla biterse servis kötü durumda sayılır, çalıştırma durur.
+MAX_TRANSIENT_STREAK = 3
 
 
 @dataclass(frozen=True)
 class Options:
     limit: int = 200
-    batch_size: int = 20
+    batch_size: int = 10
     movie_id: int | None = None
     retry_failed: bool = False
     dry_run: bool = False
@@ -46,9 +58,13 @@ class Summary:
     done: int = 0
     failed: int = 0
     left_pending: int = 0
+    transient_errors: int = 0
+    retries: int = 0
     remaining_pending: int = 0
     elapsed: float = 0.0
     rate_limited: bool = False
+    service_unavailable: bool = False
+    interrupted: bool = False
 
 
 @dataclass(frozen=True)
@@ -137,19 +153,108 @@ def print_summary(summary: Summary) -> None:
             "Gemini kotası doldu (429): durduruldu, hiçbir yorum failed yapılmadı. "
             "Sonraki çalıştırma kaldığı yerden devam eder."
         )
+    if summary.service_unavailable:
+        print(
+            f"Üst üste {MAX_TRANSIENT_STREAK} batch geçici hatayla bitti: servis kötü durumda, "
+            "durduruldu. Yorumlar pending kaldı; sonraki çalıştırma kaldığı yerden devam eder."
+        )
+    if summary.interrupted:
+        print("Ctrl+C: durduruldu; o anki batch yazılmadı, yorumları pending kaldı.")
     print(
         f"İşlenen: {summary.processed} | done: {summary.done} | failed: {summary.failed} | "
-        f"pending kaldı (yanıtsız/metni değişti): {summary.left_pending} | "
+        f"pending kaldı (yanıtsız/metni değişti/geçici hata): {summary.left_pending} | "
+        f"geçici hata: {summary.transient_errors} | yeniden deneme: {summary.retries} | "
         f"Kalan pending: {summary.remaining_pending} | Süre: {summary.elapsed:.1f} sn"
     )
+
+
+def analyze_with_retry(
+    provider: SentimentProvider,
+    batch: Sequence[Candidate],
+    label: str,
+    summary: Summary,
+    sleep: Callable[[float], None],
+) -> dict[int, SentimentResult] | None:
+    """Sonuçları döndürür; kalıcı hatada None (batch failed yazılır).
+
+    Geçici hata RETRY_DELAYS kadar yeniden denenir, tükenirse SentimentTransientError;
+    429 yeniden denenmeden SentimentRateLimitError olarak yukarı iletilir.
+    """
+    items = [(c.id, c.text) for c in batch]
+    attempt = 0
+    while True:
+        try:
+            return provider.analyze_batch(items)
+        except SentimentRateLimitError:
+            raise
+        except SentimentTransientError as exc:
+            summary.transient_errors += 1
+            if attempt == len(RETRY_DELAYS):
+                raise
+            delay = RETRY_DELAYS[attempt] * random.uniform(1 - RETRY_JITTER, 1 + RETRY_JITTER)
+            attempt += 1
+            summary.retries += 1
+            print(
+                f"{label} geçici hata: {exc}; {delay:.1f} sn sonra yeniden denenecek "
+                f"({attempt}/{len(RETRY_DELAYS)})"
+            )
+            sleep(delay)
+        except SentimentError as exc:
+            print(f"{label} kalıcı hata: {exc}; batch failed yazılıyor")
+            return None
+
+
+def process_batches(
+    batches: list[list[Candidate]],
+    options: Options,
+    provider: SentimentProvider,
+    session_factory: SessionFactory,
+    summary: Summary,
+    sleep: Callable[[float], None],
+) -> None:
+    transient_streak = 0
+    for index, batch in enumerate(batches, start=1):
+        label = f"[batch {index}/{len(batches)}]"
+        if index > 1 and options.sleep > 0:
+            sleep(options.sleep)
+        try:
+            results = analyze_with_retry(provider, batch, label, summary, sleep)
+        except SentimentRateLimitError:
+            summary.rate_limited = True
+            return
+        except SentimentTransientError as exc:
+            summary.processed += len(batch)
+            summary.left_pending += len(batch)
+            transient_streak += 1
+            print(
+                f"{label} {len(batch)} yorum: {len(RETRY_DELAYS)} yeniden denemeden sonra "
+                f"hâlâ geçici hata ({exc}); bu batch'te pending kalan: {len(batch)}"
+            )
+            if transient_streak >= MAX_TRANSIENT_STREAK:
+                summary.service_unavailable = True
+                return
+            continue
+
+        transient_streak = 0
+        done, failed = write_results(session_factory, batch, results)
+        left = len(batch) - done - failed
+        summary.processed += len(batch)
+        summary.done += done
+        summary.failed += failed
+        summary.left_pending += left
+        print(
+            f"{label} {len(batch)} yorum: {done} done, {failed} failed, "
+            f"bu batch'te pending kalan: {left}"
+        )
 
 
 def run(
     options: Options,
     provider: SentimentProvider,
     session_factory: SessionFactory,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], None] | None = None,
 ) -> Summary:
+    sleep = sleep or time.sleep
     started = time.monotonic()
     summary = Summary()
     candidates = select_candidates(session_factory, options)
@@ -161,26 +266,11 @@ def run(
             candidates[i : i + options.batch_size]
             for i in range(0, len(candidates), options.batch_size)
         ]
-        for index, batch in enumerate(batches, start=1):
-            if index > 1 and options.sleep > 0:
-                sleep(options.sleep)
-            try:
-                results = provider.analyze_batch([(c.id, c.text) for c in batch])
-            except SentimentRateLimitError:
-                summary.rate_limited = True
-                break
-            except SentimentError as exc:
-                print(f"[batch {index}/{len(batches)}] hata: {exc}")
-                results = None
-            done, failed = write_results(session_factory, batch, results)
-            summary.processed += len(batch)
-            summary.done += done
-            summary.failed += failed
-            summary.left_pending += len(batch) - done - failed
-            print(
-                f"[batch {index}/{len(batches)}] {len(batch)} yorum: "
-                f"{done} done, {failed} failed, {len(batch) - done - failed} pending kaldı"
-            )
+        try:
+            process_batches(batches, options, provider, session_factory, summary, sleep)
+        except KeyboardInterrupt:
+            # Yarıda kalan batch'in yazımı commit edilmez; yorumları pending kalır.
+            summary.interrupted = True
 
     summary.remaining_pending = count_pending(session_factory, options.movie_id)
     summary.elapsed = time.monotonic() - started
@@ -211,7 +301,7 @@ def parse_args(argv: Sequence[str] | None) -> Options:
         "--limit", type=positive_int, default=200, help="bir çalıştırmada en fazla yorum"
     )
     parser.add_argument(
-        "--batch-size", type=positive_int, default=20, help="tek istekteki yorum sayısı"
+        "--batch-size", type=positive_int, default=10, help="tek istekteki yorum sayısı"
     )
     parser.add_argument("--movie-id", type=int, help="yalnızca bu filmin yorumları")
     parser.add_argument(
@@ -241,8 +331,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    summary = run(options, provider, SessionLocal)
-    return 2 if summary.rate_limited else 0
+    try:
+        summary = run(options, provider, SessionLocal)
+    except KeyboardInterrupt:
+        print("Ctrl+C: durduruldu.")
+        return 130
+    if summary.interrupted:
+        return 130
+    if summary.rate_limited:
+        return 2
+    if summary.service_unavailable:
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

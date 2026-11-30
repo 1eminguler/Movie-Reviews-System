@@ -265,12 +265,20 @@ Yorum: """<REVIEW_TEXT>"""
 ### 5.4 — Bekleyen yorumlar için toplu işleyici ✓ (`python -m app.scripts.analyze_pending`)
 - **Amaç:** Seed'deki 13.757 `pending` yorumu Gemini ücretsiz kotasını aşmadan, birden çok çalıştırmaya yayarak işlemek. Ara rapor 5.2: *several reviews in one request, limit the number of reviews per run, prioritise popular films, stop without marking any review as failed when the quota is exceeded (HTTP 429), next run continues where the previous one stopped.*
 - **Toplu istek:** `SentimentProvider.analyze_batch(items: list[tuple[int, str]]) -> dict[int, SentimentResult]`. `GeminiProvider` N yorumu tek istekte JSON listesi olarak gönderir; `response_schema = list[SentimentBatchItem]` (`[{id, label, score}]`). Yanıtta olmayan, istenmemiş, birden çok kez dönen ya da geçersiz öğeler yazılmaz → o yorumlar `pending` kalır; diğerleri yazılır. `UnavailableProvider` her zaman `SentimentError` fırlatır (CLI anahtarsız çalışmayı reddeder, exit 1).
-- **Seçenekler:** `--limit` (200), `--batch-size` (20), `--movie-id`, `--retry-failed` (`failed`'ları da al), `--dry-run` (Gemini çağrılmaz, DB'ye yazılmaz; seçimi film bazında gösterir), `--sleep` (batch'ler arası, 4 sn).
+- **Seçenekler:** `--limit` (200), `--batch-size` (10; ilk sürümde 20'ydi), `--movie-id`, `--retry-failed` (`failed`'ları da al), `--dry-run` (Gemini çağrılmaz, DB'ye yazılmaz; seçimi film bazında gösterir), `--sleep` (batch'ler arası, 4 sn).
 - **Seçim:** `sentiment_status = 'pending'` (kısmi indeks `idx_reviews_pending_sentiment`), sıra `movies.review_count DESC, reviews.id` (popüler filmler önce). En fazla `--limit` yorum çalıştırma başında tek sorguyla seçilir, sonra batch'lere bölünür (yanıtsız kalan yorum aynı çalıştırmada tekrar seçilmez).
 - **Yazma:** 5.2'deki yarış koruması (`WHERE id = :id AND review_text = :text`); analiz sürerken metni değişen/silinen yorum ne `done` ne `failed` yazılır.
-- **Hatalar:** 429 → hiçbir yorum `failed` yapılmadan durur, özet yazılır, **exit 2**; önceki batch'lerin sonuçları kalır. Diğer hatalar → yalnızca o batch `failed`, sonraki batch'e geçilir. İlerleme ayrıca tutulmaz; kaldığı yeri `sentiment_status` gösterir.
-- **Özet:** işlenen, done, failed, pending kalan (yanıtsız/metni değişti), kalan toplam pending, süre.
-- **Testler:** `tests/test_sentiment_provider.py` (batch başarı, eksik/fazla/çift/geçersiz id, 429, diğer hatalar), `tests/integration/test_analyze_pending.py` (batch'leme + sleep, eksik id, 429'da durma ve devam, popüler-film-önce, `--limit`/`--movie-id`/`--retry-failed`/`--dry-run`, yarış koruması, exit kodları). Gerçek API yok.
+- **Hatalar** (hiyerarşi: `SentimentError` ← `SentimentRateLimitError`, `SentimentTransientError`):
+  - **429** → yeniden denenmez; hiçbir yorum `failed` yapılmadan durur, özet yazılır, **exit 2**; önceki batch'lerin sonuçları kalır.
+  - **Geçici** (`SentimentTransientError`: HTTP 408/500/502/503/504, `httpx` timeout/bağlantı/protokol hataları) → üstel beklemeyle en fazla **3 yeniden deneme** (5, 15, 45 sn, ±%20 jitter). Hâlâ başarısızsa o batch'in yorumları **`pending` kalır** (failed değil). **Üst üste 3 batch** böyle biterse servis kötü durumda sayılır: durur, özet yazar, **exit 3**. Başarılı/kalıcı hatalı bir batch sayacı sıfırlar.
+  - **Kalıcı** (`SentimentError`: bozuk JSON, şemaya uymayan yanıt, diğer 4xx) → yeniden denenmez, yalnızca o batch `failed`, sonraki batch'e geçilir.
+  - **Ctrl+C** → traceback yok; o anki batch yazılmaz (`pending` kalır), özet yazılır, **exit 130**.
+  - İlerleme ayrıca tutulmaz; kaldığı yeri `sentiment_status` gösterir, sonraki çalıştırma oradan devam eder.
+- **Hata düzeltmesi (`--limit 1000` gerçek çalıştırması):** 503 ve `ReadTimeout` ilk sürümde kalıcı sayıldığı için 15 batch'in 10'u (200 yorum) `failed` oldu. Bu yorumlar `--retry-failed` ile yeniden işlenebilir.
+- **Timeout:** tek yorum analizi (`POST`/`PATCH` arka plan görevi) `GEMINI_TIMEOUT_SECONDS` (10 sn), batch istekleri ayrı `GEMINI_BATCH_TIMEOUT_SECONDS` (60 sn; istek bazında `GenerateContentConfig.http_options` ile).
+- **SDK yeniden denemesi:** `google-genai` (2.31) `HttpOptions.retry_options` verilmezse yeniden denemez (`retry_args(None)` → `stop_after_attempt(1)`). Yine de istemciye açıkça `HttpRetryOptions(attempts=1)` verilir: tek yeniden deneme katmanı script'tir, SDK varsayılanı ileride değişse bile bekleme katlanmaz. Gerçek SDK ile doğrulandı: timeout'ta tek HTTP çağrısı; batch'te 60 sn, tek yorumda 10 sn timeout.
+- **Özet:** işlenen, done, failed, pending kalan (yanıtsız/metni değişti/geçici hata), geçici hata sayısı, yeniden deneme sayısı, kalan toplam pending, süre. Her batch satırı: `N done, M failed, bu batch'te pending kalan: K`.
+- **Testler:** `tests/test_sentiment_provider.py` (batch başarı, eksik/fazla/çift/geçersiz id, 429, geçici/kalıcı hata sınıflandırması, batch timeout, SDK retry kapalı), `tests/integration/test_analyze_pending.py` (batch'leme + sleep, eksik id, 429'da durma ve devam, popüler-film-önce, `--limit`/`--movie-id`/`--retry-failed`/`--dry-run`, yarış koruması, 503 → yeniden deneme → başarı, 503×4 → pending, timeout → pending, üst üste 3 geçici → exit 3, bozuk JSON → failed, yeniden deneme sırasında 429, Ctrl+C → özet + 130, exit kodları). Gerçek API yok.
 - **Gerçek Gemini ile ölçüm** (`--limit 40 --batch-size 20`, `gemini-3.5-flash-lite`): 2 istek, 9,2 sn, 40/40 `done`. Etiketler: 24 positive, 6 neutral, 10 negative.
 
   | rating | positive | neutral | negative | toplam |
@@ -292,7 +300,7 @@ Yorum: """<REVIEW_TEXT>"""
 ### 6.1 — Testler ✓
 - **Yapılacaklar:** pytest ile auth, inceleme ekleme (409 dahil), filtreler, ortalama trigger'ı, `sentiment_status` geçişleri, sentiment (Gemini **mock'lu**). Testler gerçek PostgreSQL'e karşı çalışır (trigger/view SQLite'ta yok); test DB'si `db/database/schema.sql` ile kurulur, her test transaction içinde çalışıp geri alınır. Mocking CEN315 Test Engineering ile birebir örtüşür.
 - **Yapı:** `tests/` birim testleri (DB'siz `client` fixture'ı; DB'ye dokunursa test düşer), `tests/integration/` gerçek PostgreSQL (`@pytest.mark.integration`, `TEST_DATABASE_URL` yoksa skip). `tests/conftest.py` `GOOGLE_API_KEY`'i zorla boşaltır: hiçbir test gerçek Gemini'ye çıkmaz.
-- **Kabul:** `pytest` yeşil (246 test).
+- **Kabul:** `pytest` yeşil (276 test).
 
 **Gemini mock'u (dependency override + FakeProvider, `tests/integration/conftest.py`):**
 ```python

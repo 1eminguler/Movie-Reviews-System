@@ -4,6 +4,7 @@ from app.services.sentiment.base import (
     SentimentProvider,
     SentimentRateLimitError,
     SentimentResult,
+    SentimentTransientError,
     UnavailableProvider,
 )
 from app.services.sentiment.gemini import GeminiProvider
@@ -17,6 +18,7 @@ __all__ = [
     "SentimentProvider",
     "SentimentRateLimitError",
     "SentimentResult",
+    "SentimentTransientError",
     "UnavailableProvider",
     "analyze_review",
     "build_sentiment_provider",

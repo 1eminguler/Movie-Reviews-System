@@ -12,7 +12,11 @@ from app.services.sentiment.base import (
     SentimentError,
     SentimentRateLimitError,
     SentimentResult,
+    SentimentTransientError,
 )
+
+# Sunucu kaynaklı geçici HTTP hataları; diğer 4xx'ler kalıcıdır (429 ayrıca ele alınır).
+TRANSIENT_STATUS_CODES = {408, 500, 502, 503, 504}
 
 # Çok uzun yorumlar kısaltılarak gönderilir; DB'deki metin değişmez.
 MAX_REVIEW_CHARS = 8000
@@ -36,10 +40,17 @@ score = seçtiğin etiketin güven düzeyi."""
 
 
 class GeminiProvider:
-    def __init__(self, client: genai.Client, model: str, timeout_ms: int | None = None) -> None:
+    def __init__(
+        self,
+        client: genai.Client,
+        model: str,
+        timeout_ms: int | None = None,
+        batch_timeout_ms: int | None = None,
+    ) -> None:
         self.client = client
         self.model = model
         self.timeout_ms = timeout_ms
+        self.batch_timeout_ms = batch_timeout_ms
 
     def analyze(self, text: str) -> SentimentResult:
         response_text = self._generate(
@@ -58,7 +69,12 @@ class GeminiProvider:
             [{"id": review_id, "text": text[:MAX_REVIEW_CHARS]} for review_id, text in items],
             ensure_ascii=False,
         )
-        response_text = self._generate(contents, BATCH_SYSTEM_INSTRUCTION, list[SentimentBatchItem])
+        response_text = self._generate(
+            contents,
+            BATCH_SYSTEM_INSTRUCTION,
+            list[SentimentBatchItem],
+            timeout_ms=self.batch_timeout_ms,
+        )
         try:
             raw_items = json.loads(response_text)
         except json.JSONDecodeError as exc:
@@ -81,7 +97,15 @@ class GeminiProvider:
             if item.id in requested and seen[item.id] == 1
         }
 
-    def _generate(self, contents: str, system_instruction: str, schema: object) -> str:
+    def _generate(
+        self,
+        contents: str,
+        system_instruction: str,
+        schema: object,
+        timeout_ms: int | None = None,
+    ) -> str:
+        # timeout_ms yoksa istemcinin (tek yorum) timeout'u geçerlidir.
+        http_options = types.HttpOptions(timeout=timeout_ms) if timeout_ms else None
         try:
             response = self.client.models.generate_content(
                 model=self.model,
@@ -91,12 +115,16 @@ class GeminiProvider:
                     response_mime_type="application/json",
                     response_schema=schema,
                     temperature=0,
+                    http_options=http_options,
                 ),
             )
         except errors.APIError as exc:
             if exc.code == 429:
                 raise SentimentRateLimitError("Gemini kotası doldu (429)") from exc
+            if exc.code in TRANSIENT_STATUS_CODES:
+                raise SentimentTransientError(f"Gemini API hatası ({exc.code})") from exc
             raise SentimentError(f"Gemini API hatası ({exc.code})") from exc
         except httpx.HTTPError as exc:
-            raise SentimentError(f"Gemini'ye ulaşılamadı: {type(exc).__name__}") from exc
+            # Timeout, bağlantı ve protokol hataları: ağ kaynaklı, geçici.
+            raise SentimentTransientError(f"Gemini'ye ulaşılamadı: {type(exc).__name__}") from exc
         return response.text or ""

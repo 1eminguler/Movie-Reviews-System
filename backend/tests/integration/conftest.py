@@ -21,7 +21,7 @@ class FakeProvider:
         self.calls: list[str] = []
         self.before_return = None
         self.batch_calls: list[list[tuple[int, str]]] = []
-        self.batch_errors: dict[int, SentimentError] = {}
+        self.batch_errors: dict[int, BaseException] = {}
         self.omit_ids: set[int] = set()
         self.results: dict[int, SentimentResult] = {}
 
