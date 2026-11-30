@@ -10,6 +10,12 @@ class SentimentResult(BaseModel):
     score: float = Field(ge=0, le=1, description="Etiketin güven düzeyi (0-1)")
 
 
+class SentimentBatchItem(BaseModel):
+    id: int = Field(description="İstekte verilen yorum id'si")
+    label: SentimentLabel
+    score: float = Field(ge=0, le=1, description="Etiketin güven düzeyi (0-1)")
+
+
 class SentimentError(Exception):
     """Analiz yapılamadı: geçersiz yanıt, timeout, ağ ya da API hatası."""
 
@@ -21,6 +27,14 @@ class SentimentRateLimitError(SentimentError):
 class SentimentProvider(Protocol):
     def analyze(self, text: str) -> SentimentResult: ...
 
+    def analyze_batch(self, items: list[tuple[int, str]]) -> dict[int, SentimentResult]:
+        """Birden çok yorumu tek istekte analiz eder.
+
+        Yanıtta olmayan id'ler sonuçta yer almaz (pending kalır). Kota dolarsa
+        SentimentRateLimitError, diğer hatalarda SentimentError fırlatılır.
+        """
+        ...
+
 
 class UnavailableProvider:
     """API anahtarı yokken kullanılır: her analiz başarısız olur, yorumlar 'failed' kalır."""
@@ -29,4 +43,7 @@ class UnavailableProvider:
         self.reason = reason
 
     def analyze(self, text: str) -> SentimentResult:
+        raise SentimentError(self.reason)
+
+    def analyze_batch(self, items: list[tuple[int, str]]) -> dict[int, SentimentResult]:
         raise SentimentError(self.reason)

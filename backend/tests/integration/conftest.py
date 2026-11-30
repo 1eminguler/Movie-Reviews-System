@@ -20,6 +20,10 @@ class FakeProvider:
         self.error: SentimentError | None = None
         self.calls: list[str] = []
         self.before_return = None
+        self.batch_calls: list[list[tuple[int, str]]] = []
+        self.batch_errors: dict[int, SentimentError] = {}
+        self.omit_ids: set[int] = set()
+        self.results: dict[int, SentimentResult] = {}
 
     def analyze(self, text: str) -> SentimentResult:
         self.calls.append(text)
@@ -28,6 +32,21 @@ class FakeProvider:
         if self.error is not None:
             raise self.error
         return self.result
+
+    def analyze_batch(self, items: list[tuple[int, str]]) -> dict[int, SentimentResult]:
+        """Her çağrı `batch_calls`'a eklenir; `batch_errors[n]` n. çağrıda (0'dan) fırlatılır,
+        `omit_ids` yanıtta yokmuş gibi davranır, `results` id'ye özel sonuç verir."""
+        call_index = len(self.batch_calls)
+        self.batch_calls.append(list(items))
+        if self.before_return is not None:
+            self.before_return()
+        if call_index in self.batch_errors:
+            raise self.batch_errors[call_index]
+        return {
+            review_id: self.results.get(review_id, self.result)
+            for review_id, _ in items
+            if review_id not in self.omit_ids
+        }
 
 
 @pytest.fixture(scope="session")

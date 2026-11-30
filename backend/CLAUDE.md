@@ -22,6 +22,7 @@ Detaylı adım adım faz planı: `backend/PLAN.md` (gerektiğinde oku).
 - `.env` asla commit edilmez (zaten `.gitignore`'da). Tüm secret'lar `.env`'den Pydantic Settings ile okunur.
 - Kod production-ready ve sade; gereksiz yorum yok.
 - TDD tercih: önce test, sonra kod. Dış servisler (Gemini, TMDB) testte **mock'lanır**.
+- **Windows Uygulama Denetimi** venv içindeki `.exe`'leri (`pytest.exe`, `ruff.exe`, `uvicorn.exe`) engelliyor. Komutlar her zaman modül olarak çalıştırılır: `python -m pytest`, `python -m ruff check .`, `python -m uvicorn app.main:app`, `python -m app.scripts.<script>` (venv'in `python`'u ile, ör. `venv\Scripts\python.exe -m pytest`).
 
 ## Domain kuralları (kritik)
 - **Puan (`rating`):** 1–5, zorunlu. **Yorum metni (`review_text`):** opsiyonel; **`NULL` ya da dolu metin**, asla boş/boşluktan ibaret string değil (DB CHECK reddeder). API'de gelen boş/boşluk metin `None`'a çevrilir.
