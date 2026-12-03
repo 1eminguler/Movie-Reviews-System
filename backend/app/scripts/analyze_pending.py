@@ -3,7 +3,8 @@
 Kullanım: python -m app.scripts.analyze_pending [--limit 200] [--batch-size 10]
           [--movie-id ID] [--retry-failed] [--dry-run] [--sleep SN]
 
-Sağlayıcı SENTIMENT_PROVIDER ayarından gelir (gemini | local_xlmr | local_tfidf). --sleep
+Sağlayıcı SENTIMENT_PROVIDER ayarından gelir (gemini | local_xlmr | local_tfidf); yedekler
+SENTIMENT_FALLBACK_PROVIDERS ile (429/geçici hatada sıradaki denenir). --sleep
 varsayılanı Gemini'de 4 sn (kota), yerel modelde 0'dır. Yerel model yüklenemezse hiçbir yorum
 işlenmeden çıkılır (kod 1).
 
@@ -31,6 +32,7 @@ from app.core.enums import SentimentStatus
 from app.db.session import SessionFactory, SessionLocal
 from app.models import Movie, Review
 from app.services.sentiment import (
+    FallbackProvider,
     LocalProvider,
     SentimentError,
     SentimentProvider,
@@ -39,6 +41,7 @@ from app.services.sentiment import (
     SentimentTransientError,
     UnavailableProvider,
     build_sentiment_provider,
+    describe_provider_chain,
 )
 
 # Geçici hatada bekleme süreleri (sn), her biri ±%20 jitter'lı; sayısı = en fazla yeniden deneme.
@@ -337,22 +340,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     options, sleep_given = parse_args(argv)
     settings = get_settings()
     provider = build_sentiment_provider(settings)
-    print(f"Duygu sağlayıcısı: {settings.SENTIMENT_PROVIDER}")
-    if isinstance(provider, LocalProvider):
+    print(f"Duygu sağlayıcısı: {describe_provider_chain(provider, settings)}")
+    # Yedek zincirde de karar birincile göre verilir: birincil sessizce değişmez.
+    primary = provider.primary[1] if isinstance(provider, FallbackProvider) else provider
+    if isinstance(primary, LocalProvider):
         if not sleep_given:
             options = dataclasses.replace(options, sleep=0.0)
         if not options.dry_run:
             try:
-                provider.load()
+                primary.load()
             except SentimentError as exc:
                 print(
                     f"Hata: {exc}; yorumlar failed yapılmasın diye çalıştırılmadı.",
                     file=sys.stderr,
                 )
                 return 1
-    if isinstance(provider, UnavailableProvider) and not options.dry_run:
+    if isinstance(primary, UnavailableProvider) and not options.dry_run:
         print(
-            f"Hata: {provider.reason}; yorumlar failed yapılmasın diye çalıştırılmadı.",
+            f"Hata: {primary.reason}; yorumlar failed yapılmasın diye çalıştırılmadı.",
             file=sys.stderr,
         )
         return 1

@@ -234,7 +234,7 @@ VIEW movie_details     # film listesi/detayı buradan okunur; her film TEK satı
 
 ---
 
-## FAZ 5 — Gemini Duygu Analizi ⭐ (ara rapor için kritik) — 5.1–5.5 ✓
+## FAZ 5 — Gemini Duygu Analizi ⭐ (ara rapor için kritik) — 5.1–5.6 ✓
 
 ### 5.1 — Gemini client ✓
 - **Model seçimi:** `GEMINI_MODEL=gemini-3.5-flash-lite` (Settings varsayılanı da bu). Ücretsiz katmanda aynı Türkçe yorumla ölçüldü:
@@ -306,6 +306,19 @@ Yorum: """<REVIEW_TEXT>"""
 - **Yükleme:** CPU, `torch.inference_mode`; model + tokenizer süreç başına bir kez (kilitli lazy singleton, sağlayıcı örnekleri arasında paylaşılır). Model yoksa/yüklenemezse/paket yoksa `SentimentError` (net mesaj) → mevcut akış yorumu `failed` yapar; başarısız yükleme önbelleğe alınmaz.
 - **`analyze_pending`:** yerel modda `--sleep` varsayılanı 0 (rate limit yok); gerçek çalıştırmadan önce model yüklenir, yüklenemezse hiçbir yorum işlenmeden **exit 1** (Gemini'deki anahtarsız davranışla aynı). `--dry-run` modeli yüklemez.
 - **Testler:** `tests/test_local_sentiment.py` (sahte torch/transformers/joblib modülleriyle; fabrika seçimi, eksik model/paket → `SentimentError`, etiket eşleme, batch sırası, baş+son kırpma, tek yükleme/thread), `tests/integration/test_analyze_pending.py` (yerel modda sleep, eksik model → exit 1). Gerçek modelle duman testi `tests/test_local_model_real.py` `local_model` işaretli ve varsayılan çalıştırmada hariç (`python -m pytest -m local_model`); CI'ın "atlanan test yok" kontrolünü etkilemez.
+
+### 5.6 — Yedek zincir: Gemini → Groq ✓
+- **Amaç:** Gemini kotası dolduğunda (429) ya da geçici hata verdiğinde analiz durmasın; sıradaki sağlayıcı denensin. Ayar: `SENTIMENT_FALLBACK_PROVIDERS` (JSON liste: `groq`, `local_xlmr`, `local_tfidf`; varsayılan `[]` = yedek yok). Ör. `["groq"]` → zincir `gemini → groq`.
+- **`GroqProvider`** (`app/services/sentiment/groq.py`): Groq'un OpenAI uyumlu `POST /openai/v1/chat/completions` ucu `httpx` ile çağrılır (yeni SDK yok). Ayarlar: `GROQ_API_KEY` (`SecretStr`), `GROQ_MODEL` (`qwen/qwen3.8-27b`; Groq model listesinde aktif olduğu doğrulandı), `GROQ_TIMEOUT_SECONDS` (30). Qwen3'te düşünme kapalı (`reasoning_effort: "none"`), `temperature` 0.
+  - **Prompt ve doğrulama Gemini ile ortak** (`app/services/sentiment/llm.py`: talimatlar, 8000 karakter kırpma, `SentimentResult`/`SentimentBatchItem` doğrulaması, eksik/çift/istenmeyen id'lerin atlanması). Gemini'nin gönderdiği metinler birebir aynı kaldı. Toplu yanıt Groq'ta `{"results": [...]}` nesnesi içinde gelir (JSON nesne modu kökte nesne ister).
+  - **`response_format: json_object`.** Strict JSON Schema denendi: `qwen/qwen3.8-27b` ile toplu isteklerin bir kısmı `400 json_validate_failed` döndü (5 denemede 2; şemaya uymayan çıktı). Strict olmayan şema ve `json_object` 5/5 doğruydu; `json_object` seçildi.
+  - **Hata eşlemesi Gemini ile aynı:** 429 → `SentimentRateLimitError`; 408/500/502/503/504 ve `httpx` timeout/bağlantı hataları → `SentimentTransientError`; diğerleri (ör. `400 json_validate_failed`, 401) ve bozuk yanıt → `SentimentError` (mesajda Groq hata kodu).
+  - **Ücretsiz katman (8K TPM):** toplu istek, tahmini token'a göre (≈3 karakter/token + yorum başına pay, kırpılmış metin üzerinden) en fazla ~3000 token'lık parçalara bölünüp sırayla gönderilir; sıra korunur. Bir parça hata verirse tüm çağrı o hatayla biter (önceki parçalar yazılmaz, yorumlar pending kalır).
+- **`FallbackProvider`** (`fallback.py`): birincil `SentimentRateLimitError`/`SentimentTransientError` verirse sıradakini dener; **kalıcı `SentimentError`'da yedeğe geçmez** (aynı girdi yedekte de hatalı olur). Hepsi başarısızsa **son hata, türüyle** fırlatılır → `analyze_pending`'in 429 → exit 2 ve geçici hata → yeniden deneme davranışı korunur. Sonucu yedek verdiyse ve geçişlerde `WARNING`, birincil verdiyse `INFO` log.
+- **Fabrika:** yedek listesi boş değilse birincil `FallbackProvider` ile sarılır. Kurulamayan yedek (Groq anahtarı yok; yerel model dosyası ya da paketi yok; birincille aynı ya da tekrar) başlangıçta uyarıyla atlanır; hiçbiri kurulamazsa birincil sarılmadan döner. **Birincil asla değişmez:** Gemini anahtarı yoksa birincil `UnavailableProvider` kalır, yorumlar sessizce Groq'a gitmez; `analyze_pending` bu durumda da exit 1 verir.
+- **`analyze_pending`:** başta etkin zinciri yazar (`Duygu sağlayıcısı: gemini → groq`). Yerel modda sleep/yükleme ve anahtarsız çalışmayı reddetme kararları birincile göre verilir.
+- **Gerçek Groq ile doğrulama** (`qwen/qwen3.8-27b`, DB'ye yazmadan): tekil İngilizce yorum → `positive 1.0` (~0,4–1 sn); 4 yorumluk batch (İngilizce + Türkçe) 4/4 denemede aynı ve doğru sonuç (~0,8–1,8 sn).
+- **Testler:** `tests/test_groq_provider.py` (`httpx.MockTransport`; başarılı yanıt, istek gövdesi, 429/5xx/4xx/timeout/ağ eşlemesi, bozuk JSON ve zarf, `json_validate_failed`, batch parçalama + sıra, sonraki parçada 429), `tests/test_fallback_provider.py` (429/geçici → yedek, kalıcı → yedek yok, sıralı deneme, hepsi başarısız → son hata türü, fabrika zinciri, anahtarsız Groq/eksik yerel model/paket atlanır, birincil değişmez, `SecretStr`), `tests/integration/test_analyze_pending.py` (zincir yazdırılır, 429'da yedek yazar, hepsi 429 → exit 2 ve pending, kalıcı hata → yedek yok, kullanılamayan birincil → exit 1). `conftest.py` testlerde `GROQ_API_KEY` ve yedek zincirini boşaltır (gerçek ağa çıkılmaz).
 
 > **Sentiment provider soyutlaması (önemli):** `analyze()`'ı bir arayüz arkasına koy (örn. `SentimentProvider` → `GeminiProvider`). Böylece Faz 7'de kendi modeline geçiş tek satır konfig olur.
 > Commit: `feat: gemini sentiment on reviews`.
@@ -398,6 +411,10 @@ GOOGLE_API_KEY=buraya-gemini-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_TIMEOUT_SECONDS=10
 GEMINI_BATCH_TIMEOUT_SECONDS=60
+SENTIMENT_FALLBACK_PROVIDERS=["groq"]
+GROQ_API_KEY=buraya-groq-key
+GROQ_MODEL=qwen/qwen3.8-27b
+GROQ_TIMEOUT_SECONDS=30
 LOCAL_XLMR_MODEL_DIR=../ml/models/xlmr
 LOCAL_TFIDF_MODEL_PATH=../ml/models/tfidf_lr.joblib
 LOCAL_MODEL_BATCH_SIZE=16

@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_TIMEOUT_SECONDS: float = 10
     GEMINI_BATCH_TIMEOUT_SECONDS: float = 60
+    GROQ_API_KEY: SecretStr | None = None
+    GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    GROQ_TIMEOUT_SECONDS: float = 30
+    # Birincil sağlayıcı kota (429) ya da geçici hata verince sırayla denenecek yedekler (JSON liste)
+    SENTIMENT_FALLBACK_PROVIDERS: list[Literal["groq", "local_xlmr", "local_tfidf"]] = []
     # Göreli yollar backend/ klasörüne göredir (çalışma dizininden bağımsız).
     LOCAL_XLMR_MODEL_DIR: str = "../ml/models/xlmr"
     LOCAL_TFIDF_MODEL_PATH: str = "../ml/models/tfidf_lr.joblib"
