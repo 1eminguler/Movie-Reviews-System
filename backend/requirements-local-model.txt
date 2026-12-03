@@ -1,0 +1,12 @@
+# İsteğe bağlı: yerel duygu modeli (SENTIMENT_PROVIDER=local_xlmr | local_tfidf).
+# Gemini modu için GEREKMEZ; CI bu dosyayı kurmaz. Sürümler ml/requirements-xlmr.txt ve
+# ml/requirements.txt ile aynıdır (model aynı sürümlerle eğitilip değerlendirildi).
+#
+# torch'un CPU sürümü (CUDA'sız, küçük) önce ayrı kurulur:
+#   python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+#   python -m pip install -r requirements-local-model.txt
+torch==2.14.1
+transformers==5.20.2
+tokenizers==0.23.3
+scikit-learn==1.7.2
+joblib==1.6.0

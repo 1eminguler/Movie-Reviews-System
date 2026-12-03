@@ -65,9 +65,7 @@ class Movie(Base):
     # reviews tablosundaki trigger yönetir; backend yazmaz.
     avg_rating: Mapped[Decimal | None] = mapped_column(Numeric(3, 2), server_default=FetchedValue())
     review_count: Mapped[int] = mapped_column(server_default=FetchedValue())
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     genres: Mapped[list[Genre]] = relationship(secondary=movie_genres)
     directors: Mapped[list[Director]] = relationship(secondary=movie_directors)

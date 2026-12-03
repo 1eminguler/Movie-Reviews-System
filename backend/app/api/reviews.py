@@ -53,9 +53,7 @@ def schedule_analysis(
 
 
 def get_own_review(db: Session, movie_id: int, user: User) -> Review:
-    review = db.scalar(
-        select(Review).where(Review.movie_id == movie_id, Review.user_id == user.id)
-    )
+    review = db.scalar(select(Review).where(Review.movie_id == movie_id, Review.user_id == user.id))
     if review is None:
         raise not_found(REVIEW_NOT_FOUND)
     return review

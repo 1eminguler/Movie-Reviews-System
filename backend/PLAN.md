@@ -234,7 +234,7 @@ VIEW movie_details     # film listesi/detayı buradan okunur; her film TEK satı
 
 ---
 
-## FAZ 5 — Gemini Duygu Analizi ⭐ (ara rapor için kritik) — 5.1–5.4 ✓
+## FAZ 5 — Gemini Duygu Analizi ⭐ (ara rapor için kritik) — 5.1–5.6 ✓
 
 ### 5.1 — Gemini client ✓
 - **Model seçimi:** `GEMINI_MODEL=gemini-3.5-flash-lite` (Settings varsayılanı da bu). Ücretsiz katmanda aynı Türkçe yorumla ölçüldü:
@@ -273,7 +273,7 @@ Yorum: """<REVIEW_TEXT>"""
 ### 5.4 — Bekleyen yorumlar için toplu işleyici ✓ (`python -m app.scripts.analyze_pending`)
 - **Amaç:** Seed'deki 13.757 `pending` yorumu Gemini ücretsiz kotasını aşmadan, birden çok çalıştırmaya yayarak işlemek. Ara rapor 5.2: *several reviews in one request, limit the number of reviews per run, prioritise popular films, stop without marking any review as failed when the quota is exceeded (HTTP 429), next run continues where the previous one stopped.*
 - **Toplu istek:** `SentimentProvider.analyze_batch(items: list[tuple[int, str]]) -> dict[int, SentimentResult]`. `GeminiProvider` N yorumu tek istekte JSON listesi olarak gönderir; `response_schema = list[SentimentBatchItem]` (`[{id, label, score}]`). Yanıtta olmayan, istenmemiş, birden çok kez dönen ya da geçersiz öğeler yazılmaz → o yorumlar `pending` kalır; diğerleri yazılır. `UnavailableProvider` her zaman `SentimentError` fırlatır (CLI anahtarsız çalışmayı reddeder, exit 1).
-- **Seçenekler:** `--limit` (200), `--batch-size` (10; ilk sürümde 20'ydi), `--movie-id`, `--retry-failed` (`failed`'ları da al), `--dry-run` (Gemini çağrılmaz, DB'ye yazılmaz; seçimi film bazında gösterir), `--sleep` (batch'ler arası, 4 sn).
+- **Seçenekler:** `--limit` (200), `--batch-size` (10; ilk sürümde 20'ydi), `--movie-id`, `--retry-failed` (`failed`'ları da al), `--dry-run` (Gemini çağrılmaz, DB'ye yazılmaz; seçimi film bazında gösterir), `--sleep` (batch'ler arası; Gemini'de 4 sn, yerel modelde 0 — bkz. 5.5).
 - **Seçim:** `sentiment_status = 'pending'` (kısmi indeks `idx_reviews_pending_sentiment`), sıra `movies.review_count DESC, reviews.id` (popüler filmler önce). En fazla `--limit` yorum çalıştırma başında tek sorguyla seçilir, sonra batch'lere bölünür (yanıtsız kalan yorum aynı çalıştırmada tekrar seçilmez).
 - **Yazma:** 5.2'deki yarış koruması (`WHERE id = :id AND review_text = :text`); analiz sürerken metni değişen/silinen yorum ne `done` ne `failed` yazılır.
 - **Hatalar** (hiyerarşi: `SentimentError` ← `SentimentRateLimitError`, `SentimentTransientError`):
@@ -297,6 +297,29 @@ Yorum: """<REVIEW_TEXT>"""
 
 - **Not:** TMDB'den gelen seed yorumlarının kalıcılığı Zeliha ile netleşecek.
 
+### 5.5 — Yerel duygu modeli sağlayıcısı ✓ (ara rapor 5.5 / 5e)
+- **Amaç:** Gemini'ye ek olarak `ml/`'de eğitilen modellerle (XLM-R ince ayarı, TF-IDF + LR baseline) duygu analizi; geçiş tek ayar: `SENTIMENT_PROVIDER=gemini | local_xlmr | local_tfidf` (varsayılan `gemini`).
+- **Kod:** `app/services/sentiment/local.py` → `LocalXlmrProvider`, `LocalTfidfProvider` (ortak taban `LocalProvider`); `SentimentProvider` protokolüne uyar (`analyze` + `analyze_batch`, aynı `SentimentResult`, `SentimentLabel` etiketleri). `score` = seçilen etiketin olasılığı (XLM-R: softmax, TF-IDF: `predict_proba`), 2 ondalık. Fabrika: `provider.py` → `build_sentiment_provider`.
+- **Ayarlar:** `LOCAL_XLMR_MODEL_DIR` (`../ml/models/xlmr`), `LOCAL_TFIDF_MODEL_PATH` (`../ml/models/tfidf_lr.joblib`) — göreli yollar `backend/` klasörüne göre çözülür (çalışma dizininden bağımsız); `LOCAL_MODEL_BATCH_SIZE` (16; XLM-R'da CPU'da tek ileri geçişteki yorum sayısı).
+- **Lazy import:** torch/transformers/joblib yalnızca model ilk kullanıldığında import edilir; kurulu değilse backend açılır, Gemini modu etkilenmez (test: `app.main` import edilince bu paketler `sys.modules`'ta yok). Bağımlılıklar `requirements-local-model.txt`'te; `requirements.txt` ve CI'a eklenmedi.
+- **XLM-R ön işleme:** `app/services/sentiment/xlmr_text.py` — eğitimdeki `ml/xlmr_text.py` ile aynı baş+son kırpma (`max_length` 256 ya da `training_info.json`'daki değer, baştan ~%25). `tests/test_xlmr_text.py` ml testlerindeki örnekleri ve `ml/xlmr_text.py` ile çıktı eşitliğini denetler. Etiketler `label_map.json`'dan (`id2label`) okunur; sınıf sayısı modelle eşleşmeli.
+- **Yükleme:** CPU, `torch.inference_mode`; model + tokenizer süreç başına bir kez (kilitli lazy singleton, sağlayıcı örnekleri arasında paylaşılır). Model yoksa/yüklenemezse/paket yoksa `SentimentError` (net mesaj) → mevcut akış yorumu `failed` yapar; başarısız yükleme önbelleğe alınmaz.
+- **`analyze_pending`:** yerel modda `--sleep` varsayılanı 0 (rate limit yok); gerçek çalıştırmadan önce model yüklenir, yüklenemezse hiçbir yorum işlenmeden **exit 1** (Gemini'deki anahtarsız davranışla aynı). `--dry-run` modeli yüklemez.
+- **Testler:** `tests/test_local_sentiment.py` (sahte torch/transformers/joblib modülleriyle; fabrika seçimi, eksik model/paket → `SentimentError`, etiket eşleme, batch sırası, baş+son kırpma, tek yükleme/thread), `tests/integration/test_analyze_pending.py` (yerel modda sleep, eksik model → exit 1). Gerçek modelle duman testi `tests/test_local_model_real.py` `local_model` işaretli ve varsayılan çalıştırmada hariç (`python -m pytest -m local_model`); CI'ın "atlanan test yok" kontrolünü etkilemez.
+
+### 5.6 — Yedek zincir: Gemini → Groq ✓
+- **Amaç:** Gemini kotası dolduğunda (429) ya da geçici hata verdiğinde analiz durmasın; sıradaki sağlayıcı denensin. Ayar: `SENTIMENT_FALLBACK_PROVIDERS` (JSON liste: `groq`, `local_xlmr`, `local_tfidf`; varsayılan `[]` = yedek yok). Ör. `["groq"]` → zincir `gemini → groq`.
+- **`GroqProvider`** (`app/services/sentiment/groq.py`): Groq'un OpenAI uyumlu `POST /openai/v1/chat/completions` ucu `httpx` ile çağrılır (yeni SDK yok). Ayarlar: `GROQ_API_KEY` (`SecretStr`), `GROQ_MODEL` (`qwen/qwen3.8-27b`; Groq model listesinde aktif olduğu doğrulandı), `GROQ_TIMEOUT_SECONDS` (30). Qwen3'te düşünme kapalı (`reasoning_effort: "none"`), `temperature` 0.
+  - **Prompt ve doğrulama Gemini ile ortak** (`app/services/sentiment/llm.py`: talimatlar, 8000 karakter kırpma, `SentimentResult`/`SentimentBatchItem` doğrulaması, eksik/çift/istenmeyen id'lerin atlanması). Gemini'nin gönderdiği metinler birebir aynı kaldı. Toplu yanıt Groq'ta `{"results": [...]}` nesnesi içinde gelir (JSON nesne modu kökte nesne ister).
+  - **`response_format: json_object`.** Strict JSON Schema denendi: `qwen/qwen3.8-27b` ile toplu isteklerin bir kısmı `400 json_validate_failed` döndü (5 denemede 2; şemaya uymayan çıktı). Strict olmayan şema ve `json_object` 5/5 doğruydu; `json_object` seçildi.
+  - **Hata eşlemesi Gemini ile aynı:** 429 → `SentimentRateLimitError`; 408/500/502/503/504 ve `httpx` timeout/bağlantı hataları → `SentimentTransientError`; diğerleri (ör. `400 json_validate_failed`, 401) ve bozuk yanıt → `SentimentError` (mesajda Groq hata kodu).
+  - **Ücretsiz katman (8K TPM):** toplu istek, tahmini token'a göre (≈3 karakter/token + yorum başına pay, kırpılmış metin üzerinden) en fazla ~3000 token'lık parçalara bölünüp sırayla gönderilir; sıra korunur. Bir parça hata verirse tüm çağrı o hatayla biter (önceki parçalar yazılmaz, yorumlar pending kalır).
+- **`FallbackProvider`** (`fallback.py`): birincil `SentimentRateLimitError`/`SentimentTransientError` verirse sıradakini dener; **kalıcı `SentimentError`'da yedeğe geçmez** (aynı girdi yedekte de hatalı olur). Hepsi başarısızsa **son hata, türüyle** fırlatılır → `analyze_pending`'in 429 → exit 2 ve geçici hata → yeniden deneme davranışı korunur. Sonucu yedek verdiyse ve geçişlerde `WARNING`, birincil verdiyse `INFO` log.
+- **Fabrika:** yedek listesi boş değilse birincil `FallbackProvider` ile sarılır. Kurulamayan yedek (Groq anahtarı yok; yerel model dosyası ya da paketi yok; birincille aynı ya da tekrar) başlangıçta uyarıyla atlanır; hiçbiri kurulamazsa birincil sarılmadan döner. **Birincil asla değişmez:** Gemini anahtarı yoksa birincil `UnavailableProvider` kalır, yorumlar sessizce Groq'a gitmez; `analyze_pending` bu durumda da exit 1 verir.
+- **`analyze_pending`:** başta etkin zinciri yazar (`Duygu sağlayıcısı: gemini → groq`). Yerel modda sleep/yükleme ve anahtarsız çalışmayı reddetme kararları birincile göre verilir.
+- **Gerçek Groq ile doğrulama** (`qwen/qwen3.8-27b`, DB'ye yazmadan): tekil İngilizce yorum → `positive 1.0` (~0,4–1 sn); 4 yorumluk batch (İngilizce + Türkçe) 4/4 denemede aynı ve doğru sonuç (~0,8–1,8 sn).
+- **Testler:** `tests/test_groq_provider.py` (`httpx.MockTransport`; başarılı yanıt, istek gövdesi, 429/5xx/4xx/timeout/ağ eşlemesi, bozuk JSON ve zarf, `json_validate_failed`, batch parçalama + sıra, sonraki parçada 429), `tests/test_fallback_provider.py` (429/geçici → yedek, kalıcı → yedek yok, sıralı deneme, hepsi başarısız → son hata türü, fabrika zinciri, anahtarsız Groq/eksik yerel model/paket atlanır, birincil değişmez, `SecretStr`), `tests/integration/test_analyze_pending.py` (zincir yazdırılır, 429'da yedek yazar, hepsi 429 → exit 2 ve pending, kalıcı hata → yedek yok, kullanılamayan birincil → exit 1). `conftest.py` testlerde `GROQ_API_KEY` ve yedek zincirini boşaltır (gerçek ağa çıkılmaz).
+
 > **Sentiment provider soyutlaması (önemli):** `analyze()`'ı bir arayüz arkasına koy (örn. `SentimentProvider` → `GeminiProvider`). Böylece Faz 7'de kendi modeline geçiş tek satır konfig olur.
 > Commit: `feat: gemini sentiment on reviews`.
 > **Bu faz bitince senin MVP'n hazır → 9. hafta ara raporunun "mevcut durum" bölümü bu haliyle yazılır.**
@@ -314,8 +337,11 @@ Yorum: """<REVIEW_TEXT>"""
 ```python
 def test_post_with_text_marks_done(client, movie, user, sentiment):
     sentiment.result = SentimentResult(label=SentimentLabel.NEGATIVE, score=0.81)
-    client.post(f"/movies/{movie.id}/reviews",
-                json={"rating": 5, "review_text": "Berbat bir filmdi"}, headers=user.headers)
+    client.post(
+        f"/movies/{movie.id}/reviews",
+        json={"rating": 5, "review_text": "Berbat bir filmdi"},
+        headers=user.headers,
+    )
     assert sentiment.calls == ["Berbat bir filmdi"]
 ```
 
@@ -339,7 +365,7 @@ def test_post_with_text_marks_done(client, movie, user, sentiment):
 - **Veri:** Etiketli film yorumu seti (IMDb 50k veya Türkçe yorum verisi); 3 sınıf (`positive`/`neutral`/`negative`, `SentimentLabel` ile aynı küme). DB'deki yorumlar İngilizce.
 - **Model:** HuggingFace transformer fine-tune — İngilizce için DistilBERT, **Türkçe yorumlar için BERTurk** (`dbmdz/bert-base-turkish-cased`).
 - **Eğitim:** `transformers` + `datasets`; train/val ayrımı, accuracy/F1 raporla.
-- **Servisleştirme:** Modeli Faz 5'teki `SentimentProvider` arkasına `LocalProvider` olarak koy → config ile Gemini ↔ yerel geçiş.
+- **Servisleştirme:** ✓ yapıldı → FAZ 5.5 (`SENTIMENT_PROVIDER=local_xlmr | local_tfidf`).
 - **Rapor:** Final raporunda "geliştirilebilir yönler" + yöntem/sonuç olarak yaz.
 
 ---
@@ -380,9 +406,18 @@ Emin arayüzü yapacak ve senin API'ni tüketecek. Senin tarafında tutman gerek
 DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/movie_reviews
 SECRET_KEY=degistir-bunu
 ACCESS_TOKEN_EXPIRE_MINUTES=60
+SENTIMENT_PROVIDER=gemini
 GOOGLE_API_KEY=buraya-gemini-key
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_TIMEOUT_SECONDS=10
+GEMINI_BATCH_TIMEOUT_SECONDS=60
+SENTIMENT_FALLBACK_PROVIDERS=["groq"]
+GROQ_API_KEY=buraya-groq-key
+GROQ_MODEL=qwen/qwen3.8-27b
+GROQ_TIMEOUT_SECONDS=30
+LOCAL_XLMR_MODEL_DIR=../ml/models/xlmr
+LOCAL_TFIDF_MODEL_PATH=../ml/models/tfidf_lr.joblib
+LOCAL_MODEL_BATCH_SIZE=16
 WEIGHTED_RATING_MIN_REVIEWS=5
 # TMDB_API_KEY=... (yalnızca ingest sana kalırsa)
 ```

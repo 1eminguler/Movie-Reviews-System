@@ -34,10 +34,12 @@ def test_user_insert_and_select(db):
 
 
 def test_genre_and_director_insert_and_select(db):
-    db.add_all([
-        Genre(tmdb_genre_id=900_001, name="TDD Genre"),
-        Director(tmdb_person_id=900_001, name="TDD Director"),
-    ])
+    db.add_all(
+        [
+            Genre(tmdb_genre_id=900_001, name="TDD Genre"),
+            Director(tmdb_person_id=900_001, name="TDD Director"),
+        ]
+    )
     db.flush()
 
     assert db.scalars(select(Genre).where(Genre.tmdb_genre_id == 900_001)).one().name == "TDD Genre"
@@ -100,10 +102,12 @@ def test_review_insert_without_text_is_skipped_by_trigger(db):
 
 def test_avg_rating_trigger_updates_movie_on_new_review(db):
     movie = make_movie(db)
-    db.add_all([
-        Review(movie_id=movie.id, user_id=make_user(db, "tdd_a").id, rating=4),
-        Review(movie_id=movie.id, user_id=make_user(db, "tdd_b").id, rating=5),
-    ])
+    db.add_all(
+        [
+            Review(movie_id=movie.id, user_id=make_user(db, "tdd_a").id, rating=4),
+            Review(movie_id=movie.id, user_id=make_user(db, "tdd_b").id, rating=5),
+        ]
+    )
     db.flush()
 
     db.refresh(movie)

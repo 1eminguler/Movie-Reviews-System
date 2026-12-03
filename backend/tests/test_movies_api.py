@@ -2,8 +2,7 @@ import pytest
 
 ALLOWED = "geçersiz değer; izin verilenler:"
 SORT_DETAIL = (
-    f"sort: {ALLOWED} 'avg_rating', 'review_count', 'release_date', 'title' "
-    "veya 'weighted_rating'"
+    f"sort: {ALLOWED} 'avg_rating', 'review_count', 'release_date', 'title' veya 'weighted_rating'"
 )
 
 

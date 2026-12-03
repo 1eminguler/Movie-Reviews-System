@@ -1,7 +1,12 @@
 """Bekleyen yorumları toplu duygu analizinden geçirir (PLAN.md Faz 5.4).
 
 Kullanım: python -m app.scripts.analyze_pending [--limit 200] [--batch-size 10]
-          [--movie-id ID] [--retry-failed] [--dry-run] [--sleep 4]
+          [--movie-id ID] [--retry-failed] [--dry-run] [--sleep SN]
+
+Sağlayıcı SENTIMENT_PROVIDER ayarından gelir (gemini | local_xlmr | local_tfidf); yedekler
+SENTIMENT_FALLBACK_PROVIDERS ile (429/geçici hatada sıradaki denenir). --sleep
+varsayılanı Gemini'de 4 sn (kota), yerel modelde 0'dır. Yerel model yüklenemezse hiçbir yorum
+işlenmeden çıkılır (kod 1).
 
 Geçici hatalar (5xx, timeout, ağ) üstel beklemeyle yeniden denenir; tükenirse batch
 pending kalır. Kalıcı hatalar (geçersiz yanıt, 4xx) yalnızca o batch'i failed yapar.
@@ -12,6 +17,7 @@ pending kalır. Kalıcı hatalar (geçersiz yanıt, 4xx) yalnızca o batch'i fai
 """
 
 import argparse
+import dataclasses
 import random
 import sys
 import time
@@ -26,6 +32,8 @@ from app.core.enums import SentimentStatus
 from app.db.session import SessionFactory, SessionLocal
 from app.models import Movie, Review
 from app.services.sentiment import (
+    FallbackProvider,
+    LocalProvider,
     SentimentError,
     SentimentProvider,
     SentimentRateLimitError,
@@ -33,11 +41,13 @@ from app.services.sentiment import (
     SentimentTransientError,
     UnavailableProvider,
     build_sentiment_provider,
+    describe_provider_chain,
 )
 
 # Geçici hatada bekleme süreleri (sn), her biri ±%20 jitter'lı; sayısı = en fazla yeniden deneme.
 RETRY_DELAYS = (5.0, 15.0, 45.0)
 RETRY_JITTER = 0.2
+GEMINI_SLEEP_SECONDS = 4.0
 # Bu kadar batch üst üste geçici hatayla biterse servis kötü durumda sayılır, çalıştırma durur.
 MAX_TRANSIENT_STREAK = 3
 
@@ -49,7 +59,7 @@ class Options:
     movie_id: int | None = None
     retry_failed: bool = False
     dry_run: bool = False
-    sleep: float = 4.0
+    sleep: float = GEMINI_SLEEP_SECONDS
 
 
 @dataclass
@@ -141,7 +151,7 @@ def print_dry_run(candidates: list[Candidate], options: Options) -> None:
     per_movie = Counter((c.movie_id, c.movie_title) for c in candidates)
     print(
         f"Kuru çalıştırma: {len(candidates)} yorum, {batches} batch, {len(per_movie)} film. "
-        "Gemini çağrılmadı, DB'ye yazılmadı."
+        "Duygu modeli çağrılmadı, DB'ye yazılmadı."
     )
     for (movie_id, title), n in per_movie.most_common(10):
         print(f"  film {movie_id} ({title}): {n} yorum")
@@ -292,7 +302,8 @@ def non_negative_float(value: str) -> float:
     return number
 
 
-def parse_args(argv: Sequence[str] | None) -> Options:
+def parse_args(argv: Sequence[str] | None) -> tuple[Options, bool]:
+    """(seçenekler, --sleep verildi mi); verilmediyse sağlayıcıya göre main() belirler."""
     parser = argparse.ArgumentParser(
         prog="python -m app.scripts.analyze_pending",
         description="Bekleyen yorumları popüler filmlerden başlayarak toplu analiz eder.",
@@ -307,27 +318,46 @@ def parse_args(argv: Sequence[str] | None) -> Options:
     parser.add_argument(
         "--retry-failed", action="store_true", help="failed yorumları da yeniden dene"
     )
-    parser.add_argument("--dry-run", action="store_true", help="Gemini'yi çağırmadan seçimi göster")
+    parser.add_argument("--dry-run", action="store_true", help="modeli çağırmadan seçimi göster")
     parser.add_argument(
-        "--sleep", type=non_negative_float, default=4.0, help="batch'ler arası bekleme (sn)"
+        "--sleep",
+        type=non_negative_float,
+        help="batch'ler arası bekleme (sn); varsayılan Gemini'de 4, yerel modelde 0",
     )
     args = parser.parse_args(argv)
-    return Options(
+    options = Options(
         limit=args.limit,
         batch_size=args.batch_size,
         movie_id=args.movie_id,
         retry_failed=args.retry_failed,
         dry_run=args.dry_run,
-        sleep=args.sleep,
+        sleep=GEMINI_SLEEP_SECONDS if args.sleep is None else args.sleep,
     )
+    return options, args.sleep is not None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    options = parse_args(argv)
-    provider = build_sentiment_provider(get_settings())
-    if isinstance(provider, UnavailableProvider) and not options.dry_run:
+    options, sleep_given = parse_args(argv)
+    settings = get_settings()
+    provider = build_sentiment_provider(settings)
+    print(f"Duygu sağlayıcısı: {describe_provider_chain(provider, settings)}")
+    # Yedek zincirde de karar birincile göre verilir: birincil sessizce değişmez.
+    primary = provider.primary[1] if isinstance(provider, FallbackProvider) else provider
+    if isinstance(primary, LocalProvider):
+        if not sleep_given:
+            options = dataclasses.replace(options, sleep=0.0)
+        if not options.dry_run:
+            try:
+                primary.load()
+            except SentimentError as exc:
+                print(
+                    f"Hata: {exc}; yorumlar failed yapılmasın diye çalıştırılmadı.",
+                    file=sys.stderr,
+                )
+                return 1
+    if isinstance(primary, UnavailableProvider) and not options.dry_run:
         print(
-            f"Hata: {provider.reason}; yorumlar failed yapılmasın diye çalıştırılmadı.",
+            f"Hata: {primary.reason}; yorumlar failed yapılmasın diye çalıştırılmadı.",
             file=sys.stderr,
         )
         return 1

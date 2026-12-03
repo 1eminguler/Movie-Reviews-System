@@ -9,6 +9,8 @@ from app.core.enums import SentimentLabel, SentimentStatus
 from app.models import Movie, Review, User
 from app.scripts.analyze_pending import Options, main, run
 from app.services.sentiment import (
+    FallbackProvider,
+    LocalProvider,
     SentimentError,
     SentimentRateLimitError,
     SentimentResult,
@@ -459,4 +461,176 @@ def test_main_without_api_key_refuses_to_run(db, movie, monkeypatch):
     )
 
     assert main(["--movie-id", str(movie.id)]) == 1
+    assert status_of(db, review).sentiment_status == "pending"
+
+
+# --- Yerel sağlayıcı ------------------------------------------------------------------
+
+
+class FakeLocalProvider(LocalProvider):
+    kind = "fake"
+    name = "Sahte yerel model"
+
+    def __init__(self, sentiment, error=None):
+        super().__init__(path=None)
+        self.sentiment = sentiment
+        self.error = error
+
+    def load(self):
+        if self.error is not None:
+            raise self.error
+
+    def analyze_batch(self, items):
+        return self.sentiment.analyze_batch(items)
+
+
+def test_local_provider_runs_without_sleep_by_default(db, movie, sentiment, monkeypatch, capsys):
+    reviews = [add_review(db, movie, f"yorum {i}") for i in range(3)]
+    sleeps: list[float] = []
+    monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
+    monkeypatch.setattr(
+        "app.scripts.analyze_pending.build_sentiment_provider",
+        lambda settings: FakeLocalProvider(sentiment),
+    )
+    monkeypatch.setattr("app.scripts.analyze_pending.time.sleep", sleeps.append)
+
+    assert main(["--movie-id", str(movie.id), "--batch-size", "1"]) == 0
+
+    assert sleeps == []
+    assert len(sentiment.batch_calls) == 3
+    assert all(status_of(db, r).sentiment_status == "done" for r in reviews)
+
+
+def test_local_provider_explicit_sleep_is_respected(db, movie, sentiment, monkeypatch):
+    for i in range(2):
+        add_review(db, movie, f"yorum {i}")
+    sleeps: list[float] = []
+    monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
+    monkeypatch.setattr(
+        "app.scripts.analyze_pending.build_sentiment_provider",
+        lambda settings: FakeLocalProvider(sentiment),
+    )
+    monkeypatch.setattr("app.scripts.analyze_pending.time.sleep", sleeps.append)
+
+    assert main(["--movie-id", str(movie.id), "--batch-size", "1", "--sleep", "2"]) == 0
+    assert sleeps == [2.0]
+
+
+def test_gemini_default_sleep_is_4(db, movie, sentiment, patched_main, monkeypatch):
+    for i in range(2):
+        add_review(db, movie, f"yorum {i}")
+    sleeps: list[float] = []
+    monkeypatch.setattr("app.scripts.analyze_pending.time.sleep", sleeps.append)
+
+    assert main(["--movie-id", str(movie.id), "--batch-size", "1"]) == 0
+    assert sleeps == [4.0]
+
+
+def test_local_model_missing_refuses_to_run(db, movie, sentiment, monkeypatch, capsys):
+    review = add_review(db, movie, "yorum")
+    monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
+    monkeypatch.setattr(
+        "app.scripts.analyze_pending.build_sentiment_provider",
+        lambda settings: FakeLocalProvider(sentiment, SentimentError("XLM-R modeli bulunamadı")),
+    )
+
+    assert main(["--movie-id", str(movie.id)]) == 1
+    assert "XLM-R modeli bulunamadı" in capsys.readouterr().err
+    assert sentiment.batch_calls == []
+    assert status_of(db, review).sentiment_status == "pending"
+
+
+def test_local_model_missing_dry_run_still_works(db, movie, sentiment, monkeypatch, capsys):
+    add_review(db, movie, "yorum")
+    monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
+    monkeypatch.setattr(
+        "app.scripts.analyze_pending.build_sentiment_provider",
+        lambda settings: FakeLocalProvider(sentiment, SentimentError("yok")),
+    )
+
+    assert main(["--movie-id", str(movie.id), "--dry-run"]) == 0
+    assert "Kuru çalıştırma: 1 yorum" in capsys.readouterr().out
+
+
+# --- Yedek zincir ---------------------------------------------------------------------
+
+
+class Backup:
+    """Yedek sağlayıcı: her yorumu negative döndürür ya da verilen hatayı fırlatır."""
+
+    def __init__(self, error=None):
+        self.error = error
+        self.batch_calls: list[list[tuple[int, str]]] = []
+
+    def analyze_batch(self, items):
+        self.batch_calls.append(list(items))
+        if self.error is not None:
+            raise self.error
+        return {i: SentimentResult(label=SentimentLabel.NEGATIVE, score=0.7) for i, _ in items}
+
+
+@pytest.fixture
+def patched_chain(db, sentiment, monkeypatch):
+    def install(backup):
+        monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
+        monkeypatch.setattr(
+            "app.scripts.analyze_pending.build_sentiment_provider",
+            lambda settings: FallbackProvider(("gemini", sentiment), [("groq", backup)]),
+        )
+        monkeypatch.setattr("app.scripts.analyze_pending.time.sleep", lambda seconds: None)
+        return backup
+
+    return install
+
+
+def test_fallback_chain_is_printed_and_backup_answers_on_429(
+    db, movie, sentiment, patched_chain, capsys
+):
+    review = add_review(db, movie, "yorum")
+    backup = patched_chain(Backup())
+    sentiment.batch_errors = {0: SentimentRateLimitError("Gemini kotası doldu (429)")}
+
+    assert main(["--movie-id", str(movie.id)]) == 0
+
+    assert "Duygu sağlayıcısı: gemini → groq" in capsys.readouterr().out
+    assert len(sentiment.batch_calls) == 1
+    assert len(backup.batch_calls) == 1
+    row = status_of(db, review)
+    assert (row.sentiment_status, row.sentiment_label) == ("done", "negative")
+
+
+def test_fallback_chain_all_rate_limited_exits_2_without_failing(
+    db, movie, sentiment, patched_chain
+):
+    review = add_review(db, movie, "yorum")
+    patched_chain(Backup(SentimentRateLimitError("Groq kotası doldu (429)")))
+    sentiment.batch_errors = {0: SentimentRateLimitError("Gemini kotası doldu (429)")}
+
+    assert main(["--movie-id", str(movie.id)]) == 2
+    assert status_of(db, review).sentiment_status == "pending"
+
+
+def test_fallback_chain_permanent_primary_error_skips_backup(db, movie, sentiment, patched_chain):
+    review = add_review(db, movie, "yorum")
+    backup = patched_chain(Backup())
+    sentiment.batch_errors = {0: SentimentError("Gemini geçersiz yanıt döndürdü")}
+
+    assert main(["--movie-id", str(movie.id)]) == 0
+    assert backup.batch_calls == []
+    assert status_of(db, review).sentiment_status == "failed"
+
+
+def test_unavailable_primary_in_chain_refuses_to_run(db, movie, sentiment, monkeypatch, capsys):
+    review = add_review(db, movie, "yorum")
+    monkeypatch.setattr("app.scripts.analyze_pending.SessionLocal", lambda: nullcontext(db))
+    monkeypatch.setattr(
+        "app.scripts.analyze_pending.build_sentiment_provider",
+        lambda settings: FallbackProvider(
+            ("gemini", UnavailableProvider("GOOGLE_API_KEY tanımlı değil")), [("groq", sentiment)]
+        ),
+    )
+
+    assert main(["--movie-id", str(movie.id)]) == 1
+    assert "GOOGLE_API_KEY tanımlı değil" in capsys.readouterr().err
+    assert sentiment.batch_calls == []
     assert status_of(db, review).sentiment_status == "pending"
