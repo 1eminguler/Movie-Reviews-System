@@ -63,6 +63,7 @@ ml/data/dataset_meta.json
 ml/data/heldout_gemini.csv
 ml/checkpoints/
 ml/models/
+ml/*.zip
 
 # Excel'in açık dosya kilidi
 ~$*
