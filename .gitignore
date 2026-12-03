@@ -61,6 +61,8 @@ Desktop.ini
 ml/data/dataset.csv
 ml/data/dataset_meta.json
 ml/data/heldout_gemini.csv
+ml/data/*.progress.json
+ml/data/*.progress.tmp
 ml/checkpoints/
 ml/models/
 ml/*.zip

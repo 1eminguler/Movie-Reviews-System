@@ -97,6 +97,32 @@ baştan yazılır.
   - Sonuç `results.md`'ye yazılır (başta veri tarihi ve satır sayıları). Model eski train kümesiyle
     eğitilmişse uyarı verir.
 
+### Türkçe değerlendirme seti (translate-test)
+
+```powershell
+python -m translate_gold          # data/turkish_eval.csv zaten 100 satırsa bir şey yapmaz
+python -m translate_gold --force  # baştan çevir
+```
+
+- `gold_300.csv`'den sınıf oranları korunarak (`random_state=42`, büyük kalan yöntemi) 100 yorum
+  seçilir: 39 positive, 38 negative, 23 neutral. Etiket gold'dan **aynen** gelir; çeviriden sonra
+  yeniden etiketlenmez.
+- Metin tam olarak (kırpılmadan) Türkçeye çevrilir. Çeviriyi `backend/.env`'deki `GOOGLE_API_KEY` +
+  `GEMINI_MODEL` ile Gemini yapar; anahtar yoksa ya da 429 gelirse `GROQ_API_KEY` ile Groq'a
+  geçilir. Prompt duygu tonunu, ironiyi ve argoyu korumayı, yorum eklememeyi ister.
+- İstekler 5'li gruplarla gider. Her gruptan sonra `data/turkish_eval.progress.json`'a yazılır
+  (gitignore'da), bu yüzden yarıda kesilen çalıştırma tekrar başlatılınca kaldığı yerden sürer.
+- Çıktı sütunları: `id, review_text` (Türkçe), `label`, `source_text_len` (özgün metnin karakter
+  sayısı).
+
+**Sınırlama:** Bu set gerçek Türkçe kullanıcı yorumlarından oluşmuyor; İngilizce gold yorumların
+makine çevirisi (translate-test). Bu yüzden ölçtüğü şey, modelin *çevrilmiş* Türkçe metinde
+etiketi koruyup koruyamadığıdır. Ana dili Türkçe olan yazarların üslubu, argosu, yazım hataları ve
+Türkçe film kültürüne özgü ifadeler sette yok. Çeviri ironiyi ve ince tonu kaydırabilir ya da
+düzleştirebilir, ama etiket özgün metne göre kaldı; bu da gürültü ekler. Türkçe sonuçlar
+gerçek Türkçe yorumlardaki başarının **yaklaşık bir göstergesi** sayılmalı, kesin ölçüsü değil.
+Çeviriyi yapan LLM, gold değerlendirmesinde karşılaştırılan Gemini ile aynı aileden.
+
 ## 4. XLM-RoBERTa ince ayarı (Google Colab, T4 GPU)
 
 Eğitim `train_xlmr.ipynb` ile Colab'da yapılır (lokalde GPU yok). Notebook, `split.py` (film

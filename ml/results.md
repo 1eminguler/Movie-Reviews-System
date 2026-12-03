@@ -2,12 +2,12 @@
 
 > `python -m evaluate` tarafından üretilir; her çalıştırmada baştan yazılır.
 
-- **Çalıştırma:** 2026-12-03T19:31:22+03:00 — CPU: AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD
+- **Çalıştırma:** 2026-12-03T19:59:45+03:00 — CPU: AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD
 - **Veri tarihi (export):** 2026-12-02T00:45:58+03:00 — DB'de done: 13760
 - **dataset.csv:** 12067 yorum, 3856 film (held-out filmlerden çıkarılan: 1693)
 - **Bölme (film bazında, random_state=42):** train 10790 yorum / 3439 film; validation 1277 yorum / 417 film
 - **Sınıf dağılımı (dataset.csv):** positive: 7988, neutral: 1748, negative: 2331
-- **Gold:** 300; **Türkçe:** yok
+- **Gold:** 300; **Türkçe:** 100
 - **Model `tfidf_lr`:** eğitim 2026-12-02T00:46:27+03:00, train 10790
 - **Model `xlmr`:** eğitim 2026-12-02T20:49:30+00:00, train 10790
 
@@ -15,17 +15,17 @@
 
 | Test seti | Yöntem | n | Accuracy | Macro-F1 | ms/yorum (toplu) | ms/yorum (tekil, medyan) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Validation (Gemini etiketi = doğru) | tfidf_lr | 1277 | 79.6% | 0.679 | 0.471 | 3.488 |
-| Validation (Gemini etiketi = doğru) | xlmr | 1277 | 86.4% | 0.781 | 220.955 | 203.716 |
+| Validation (Gemini etiketi = doğru) | tfidf_lr | 1277 | 79.6% | 0.679 | 0.382 | 3.295 |
+| Validation (Gemini etiketi = doğru) | xlmr | 1277 | 86.4% | 0.781 | 206.104 | 199.480 |
 | Validation (Gemini etiketi = doğru) | puan etiketi (baseline) | 1277 | 79.3% | 0.699 | — | — |
-| Gold 300 (manuel etiket = doğru) | tfidf_lr | 300 | 74.7% | 0.708 | 0.421 | 3.419 |
-| Gold 300 (manuel etiket = doğru) | xlmr | 300 | 77.7% | 0.750 | 214.453 | 221.987 |
+| Gold 300 (manuel etiket = doğru) | tfidf_lr | 300 | 74.7% | 0.708 | 0.372 | 3.375 |
+| Gold 300 (manuel etiket = doğru) | xlmr | 300 | 77.7% | 0.750 | 205.936 | 204.330 |
 | Gold 300 (manuel etiket = doğru) | Gemini (baseline) | 300 | 80.3% | 0.764 | — | — |
 | Gold 300 (manuel etiket = doğru) | puan etiketi (baseline) | 300 | 75.0% | 0.739 | — | — |
+| Türkçe değerlendirme | tfidf_lr | 100 | 51.0% | 0.376 | 0.293 | 3.483 |
+| Türkçe değerlendirme | xlmr | 100 | 69.0% | 0.656 | 202.988 | 198.866 |
 
 Baseline'lar model değildir: *puan etiketi* = 1-2 negative, 3 neutral, 4-5 positive; *Gemini* = Gemini'nin etiketi (yalnızca gold setinde; analizi bitmemiş yorumlar hariç). Model süreleri CPU'da ölçülür.
-
-_Türkçe değerlendirme — `turkish_eval.csv` yok; atlandı._
 
 ## Validation (Gemini etiketi = doğru)
 
@@ -142,6 +142,40 @@ Karışıklık matrisi (satır = gerçek, sütun = tahmin):
 | positive | 91 | 21 | 4 |
 | neutral | 7 | 50 | 12 |
 | negative | 2 | 29 | 84 |
+
+## Türkçe değerlendirme
+
+### tfidf_lr
+
+| Sınıf | Precision | Recall | F1 | Destek |
+| --- | --- | --- | --- | --- |
+| positive | 0.508 | 0.846 | 0.635 | 39 |
+| neutral | 0.000 | 0.000 | 0.000 | 23 |
+| negative | 0.514 | 0.474 | 0.493 | 38 |
+
+Karışıklık matrisi (satır = gerçek, sütun = tahmin):
+
+| gerçek \ tahmin | positive | neutral | negative |
+| --- | --- | --- | --- |
+| positive | 33 | 0 | 6 |
+| neutral | 12 | 0 | 11 |
+| negative | 20 | 0 | 18 |
+
+### xlmr
+
+| Sınıf | Precision | Recall | F1 | Destek |
+| --- | --- | --- | --- | --- |
+| positive | 0.721 | 0.795 | 0.756 | 39 |
+| neutral | 0.500 | 0.435 | 0.465 | 23 |
+| negative | 0.757 | 0.737 | 0.747 | 38 |
+
+Karışıklık matrisi (satır = gerçek, sütun = tahmin):
+
+| gerçek \ tahmin | positive | neutral | negative |
+| --- | --- | --- | --- |
+| positive | 31 | 5 | 3 |
+| neutral | 7 | 10 | 6 |
+| negative | 5 | 5 | 28 |
 
 ## Ek karşılaştırmalar
 
