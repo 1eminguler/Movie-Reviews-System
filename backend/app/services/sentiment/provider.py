@@ -3,9 +3,10 @@ from functools import lru_cache
 from google import genai
 from google.genai import types
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, resolve_backend_path
 from app.services.sentiment.base import SentimentProvider, UnavailableProvider
 from app.services.sentiment.gemini import GeminiProvider
+from app.services.sentiment.local import LocalTfidfProvider, LocalXlmrProvider
 
 
 def build_http_options(settings: Settings) -> types.HttpOptions:
@@ -18,6 +19,18 @@ def build_http_options(settings: Settings) -> types.HttpOptions:
 
 
 def build_sentiment_provider(settings: Settings) -> SentimentProvider:
+    if settings.SENTIMENT_PROVIDER == "local_xlmr":
+        return LocalXlmrProvider(
+            resolve_backend_path(settings.LOCAL_XLMR_MODEL_DIR), settings.LOCAL_MODEL_BATCH_SIZE
+        )
+    if settings.SENTIMENT_PROVIDER == "local_tfidf":
+        return LocalTfidfProvider(
+            resolve_backend_path(settings.LOCAL_TFIDF_MODEL_PATH), settings.LOCAL_MODEL_BATCH_SIZE
+        )
+    return build_gemini_provider(settings)
+
+
+def build_gemini_provider(settings: Settings) -> SentimentProvider:
     if not settings.GOOGLE_API_KEY:
         return UnavailableProvider("GOOGLE_API_KEY tanımlı değil")
     http_options = build_http_options(settings)

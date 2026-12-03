@@ -1,7 +1,11 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["integration: TEST_DATABASE_URL ile gerçek PostgreSQL'e bağlanan testler"]
+markers = [
+    "integration: TEST_DATABASE_URL ile gerçek PostgreSQL'e bağlanan testler",
+    "local_model: gerçek yerel modeli yükler; varsayılan olarak hariç (python -m pytest -m local_model)",
+]
+addopts = ["-m", "not local_model"]
 
 [tool.ruff]
 line-length = 100

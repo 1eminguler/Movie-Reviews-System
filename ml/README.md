@@ -147,6 +147,11 @@ $env:XLMR_SMOKE_TEST = "1"; $env:XLMR_WORK_DIR = "$env:TEMP\xlmr_smoke"
 python -c "import nbformat; from nbclient import NotebookClient; nb = nbformat.read('train_xlmr.ipynb', 4); NotebookClient(nb, timeout=900).execute(); print('OK')"
 ```
 
+**Backend'de kullanım:** eğitilen modeller backend'de `SENTIMENT_PROVIDER=local_xlmr` ya da
+`local_tfidf` ile Gemini yerine kullanılabilir (`backend/CLAUDE.md` → "Yerel duygu modeli").
+Backend `xlmr_text.py`'nin kodlamasını `backend/app/services/sentiment/xlmr_text.py`'de taşır;
+`backend/tests/test_xlmr_text.py` ikisinin aynı çıktıyı verdiğini denetler.
+
 ## Testler
 
 ```powershell
