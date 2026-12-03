@@ -53,6 +53,11 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Tarayıcı ve sistem bağımlılıkları imajda hazır (sürüm package-lock.json'daki @playwright/test ile aynı)
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+    env:
+      HOME: /root
     defaults:
       run:
         working-directory: frontend
@@ -60,16 +65,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      # Node imajda var; setup-node yerine npm önbelleği doğrudan tutulur
+      - uses: actions/cache@v6
         with:
-          node-version: lts/*
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          path: /root/.npm
+          key: npm-playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: npm-playwright-${{ runner.os }}-
 
       - run: npm ci
-
-      - name: Playwright tarayıcısını kur (yalnızca Chromium)
-        run: npx playwright install --with-deps chromium
 
       # Demo (mock) modunda derleyip önizleme sunucusuna karşı çalışır (playwright.config.ts)
       - name: E2E testleri (Playwright)
