@@ -49,3 +49,39 @@ jobs:
         run: npm run build
         env:
           VITE_USE_MOCK: "true"
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Tarayıcı ve sistem bağımlılıkları imajda hazır (sürüm package-lock.json'daki @playwright/test ile aynı)
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+    env:
+      HOME: /root
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Node imajda var; setup-node yerine npm önbelleği doğrudan tutulur
+      - uses: actions/cache@v6
+        with:
+          path: /root/.npm
+          key: npm-playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: npm-playwright-${{ runner.os }}-
+
+      - run: npm ci
+
+      # Demo (mock) modunda derleyip önizleme sunucusuna karşı çalışır (playwright.config.ts)
+      - name: E2E testleri (Playwright)
+        run: npm run test:e2e
+
+      - name: Playwright raporunu yükle
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 14
