@@ -70,9 +70,23 @@ def test_user_read_never_exposes_password_hash():
 
 
 MOVIE_FIELDS = {
-    "id", "tmdb_id", "title", "original_title", "original_language", "release_date",
-    "overview", "runtime", "poster_path", "backdrop_path", "certification", "avg_rating",
-    "review_count", "genre_ids", "genre_names", "director_ids", "director_names",
+    "id",
+    "tmdb_id",
+    "title",
+    "original_title",
+    "original_language",
+    "release_date",
+    "overview",
+    "runtime",
+    "poster_path",
+    "backdrop_path",
+    "certification",
+    "avg_rating",
+    "review_count",
+    "genre_ids",
+    "genre_names",
+    "director_ids",
+    "director_names",
 }
 
 

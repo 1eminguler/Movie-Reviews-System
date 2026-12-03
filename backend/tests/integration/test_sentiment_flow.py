@@ -77,9 +77,7 @@ def test_post_with_text_responds_pending_then_analysis_marks_done(client, movie,
     assert stored["rating"] == 5
 
 
-@pytest.mark.parametrize(
-    "error", [SentimentError("bozuk yanıt"), SentimentRateLimitError("429")]
-)
+@pytest.mark.parametrize("error", [SentimentError("bozuk yanıt"), SentimentRateLimitError("429")])
 def test_provider_error_marks_failed_and_keeps_review(client, movie, user, sentiment, error):
     sentiment.error = error
 
@@ -207,9 +205,7 @@ def test_stale_failure_is_not_written_if_text_changed_during_analysis(
 def test_result_for_deleted_review_is_ignored(client, db, movie, user, sentiment):
     def user_deletes_meanwhile():
         db.execute(
-            Review.__table__.delete().where(
-                Review.movie_id == movie.id, Review.user_id == user.id
-            )
+            Review.__table__.delete().where(Review.movie_id == movie.id, Review.user_id == user.id)
         )
 
     sentiment.before_return = user_deletes_meanwhile
@@ -243,7 +239,9 @@ def test_sentiment_summary_counts(client, db, movie, make_movie, make_user):
             db.execute(
                 update(Review)
                 .where(Review.id == review.id)
-                .values(sentiment_label=label, sentiment_score=Decimal("0.80"), sentiment_status=status)
+                .values(
+                    sentiment_label=label, sentiment_score=Decimal("0.80"), sentiment_status=status
+                )
             )
         elif status is not SentimentStatus.PENDING:
             db.execute(update(Review).where(Review.id == review.id).values(sentiment_status=status))

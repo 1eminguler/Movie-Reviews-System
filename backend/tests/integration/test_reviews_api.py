@@ -280,7 +280,9 @@ def test_patch_text_resets_sentiment_to_pending(client, db, movie, alice):
     mark_analyzed(db, review_id)
 
     body = client.patch(
-        f"/movies/{movie.id}/reviews/me", json={"review_text": "Actually bad"}, headers=alice.headers
+        f"/movies/{movie.id}/reviews/me",
+        json={"review_text": "Actually bad"},
+        headers=alice.headers,
     ).json()
 
     assert body["review_text"] == "Actually bad"
@@ -304,7 +306,8 @@ def test_patch_adding_text_marks_pending(client, movie, alice):
     post_review(client, movie.id, alice, rating=4)
 
     body = client.patch(
-        f"/movies/{movie.id}/reviews/me", json={"review_text": "Now with text"},
+        f"/movies/{movie.id}/reviews/me",
+        json={"review_text": "Now with text"},
         headers=alice.headers,
     ).json()
 

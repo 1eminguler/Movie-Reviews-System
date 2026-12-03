@@ -30,33 +30,54 @@ def catalog(db):
         return Movie(tmdb_id=900_000 + n, title=title, **fields)
 
     alpha = movie(
-        1, "Alpha Drama", release_date=date(2010, 5, 1), runtime=120,
-        certification="PG-13", original_language="en", genres=[drama], directors=[nolan],
+        1,
+        "Alpha Drama",
+        release_date=date(2010, 5, 1),
+        runtime=120,
+        certification="PG-13",
+        original_language="en",
+        genres=[drama],
+        directors=[nolan],
     )
     beta = movie(
-        2, "Beta Comedy", release_date=date(1995, 1, 1), runtime=90,
-        certification="R", original_language="fr", genres=[comedy], directors=[villeneuve],
+        2,
+        "Beta Comedy",
+        release_date=date(1995, 1, 1),
+        runtime=90,
+        certification="R",
+        original_language="fr",
+        genres=[comedy],
+        directors=[villeneuve],
     )
     gamma = movie(
-        3, "Gamma Action", original_language="en",
-        genres=[action, drama], directors=[nolan, villeneuve],
+        3,
+        "Gamma Action",
+        original_language="en",
+        genres=[action, drama],
+        directors=[nolan, villeneuve],
     )
     delta = movie(
-        4, "Delta Drama 100% Pure", release_date=date(2020, 12, 31), runtime=150,
-        certification="PG-13", original_language="ja", genres=[drama],
+        4,
+        "Delta Drama 100% Pure",
+        release_date=date(2020, 12, 31),
+        runtime=150,
+        certification="PG-13",
+        original_language="ja",
+        genres=[drama],
     )
     users = [
-        User(username=f"tdd_{i}", email=f"tdd_{i}@example.com", password_hash="x")
-        for i in range(2)
+        User(username=f"tdd_{i}", email=f"tdd_{i}@example.com", password_hash="x") for i in range(2)
     ]
     db.add_all([alpha, beta, gamma, delta, *users])
     db.flush()
-    db.add_all([
-        Review(movie_id=alpha.id, user_id=users[0].id, rating=5),
-        Review(movie_id=alpha.id, user_id=users[1].id, rating=4),
-        Review(movie_id=beta.id, user_id=users[0].id, rating=3),
-        Review(movie_id=delta.id, user_id=users[0].id, rating=2),
-    ])
+    db.add_all(
+        [
+            Review(movie_id=alpha.id, user_id=users[0].id, rating=5),
+            Review(movie_id=alpha.id, user_id=users[1].id, rating=4),
+            Review(movie_id=beta.id, user_id=users[0].id, rating=3),
+            Review(movie_id=delta.id, user_id=users[0].id, rating=2),
+        ]
+    )
     db.flush()
     return {
         "movies": {m.title.split()[0].lower(): m.id for m in (alpha, beta, gamma, delta)},
@@ -207,8 +228,11 @@ def test_directors_search(client, catalog):
     body = client.get("/directors?search=villen").json()
 
     assert body == [
-        {"id": catalog["directors"]["villeneuve"], "tmdb_person_id": 900_002,
-         "name": "Denis Villeneuve"},
+        {
+            "id": catalog["directors"]["villeneuve"],
+            "tmdb_person_id": 900_002,
+            "name": "Denis Villeneuve",
+        },
     ]
 
 
@@ -254,17 +278,18 @@ def weighted_catalog(db):
         for n, name in enumerate(["Crowd", "Solo", "Low", "Empty"])
     }
     users = [
-        User(username=f"wr_{i}", email=f"wr_{i}@example.com", password_hash="x")
-        for i in range(20)
+        User(username=f"wr_{i}", email=f"wr_{i}@example.com", password_hash="x") for i in range(20)
     ]
     db.add_all([*films.values(), *users])
     db.flush()
     ratings = {"Crowd": [5] * 12 + [4] * 8, "Solo": [5], "Low": [2, 2, 2]}
-    db.add_all([
-        Review(movie_id=films[name].id, user_id=users[i].id, rating=rating)
-        for name, values in ratings.items()
-        for i, rating in enumerate(values)
-    ])
+    db.add_all(
+        [
+            Review(movie_id=films[name].id, user_id=users[i].id, rating=rating)
+            for name, values in ratings.items()
+            for i, rating in enumerate(values)
+        ]
+    )
     db.flush()
     return {"movies": {name: movie.id for name, movie in films.items()}, "user_id": users[0].id}
 
