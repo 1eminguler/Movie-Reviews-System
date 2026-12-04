@@ -36,6 +36,8 @@ export default function MoviesPage() {
     return {
       search: searchParams.get('search') ?? undefined,
       genre_id: num('genre_id'),
+      director_id: num('director_id'),
+      language: searchParams.get('language') ?? undefined,
       certification: (searchParams.get('certification') ?? undefined) as Certification | undefined,
       year_min: num('year_min'),
       year_max: num('year_max'),
@@ -55,6 +57,8 @@ export default function MoviesPage() {
       const params = new URLSearchParams()
       if (next.search) params.set('search', next.search)
       if (next.genre_id) params.set('genre_id', String(next.genre_id))
+      if (next.director_id) params.set('director_id', String(next.director_id))
+      if (next.language) params.set('language', next.language)
       if (next.certification) params.set('certification', next.certification)
       if (next.year_min) params.set('year_min', String(next.year_min))
       if (next.year_max) params.set('year_max', String(next.year_max))
@@ -96,7 +100,24 @@ export default function MoviesPage() {
   const total = data?.total ?? 0
   const genres = genresQuery.data ?? []
   const activeGenre = genres.find((g) => g.id === filters.genre_id)
-  const extraFilterCount = [filters.search, filters.certification, filters.year_min, filters.year_max, filters.runtime_min, filters.runtime_max].filter(Boolean).length
+  const directorName = useMemo(() => {
+    if (!filters.director_id) return undefined
+    for (const movie of data?.items ?? []) {
+      const idx = movie.director_ids.indexOf(filters.director_id)
+      if (idx >= 0) return movie.director_names[idx]
+    }
+    return undefined
+  }, [filters.director_id, data?.items])
+  const extraFilterCount = [
+    filters.search,
+    filters.director_id,
+    filters.language,
+    filters.certification,
+    filters.year_min,
+    filters.year_max,
+    filters.runtime_min,
+    filters.runtime_max,
+  ].filter(Boolean).length
 
   const genreButton = (id: number | undefined, label: string) => {
     const isActive = filters.genre_id === id
@@ -227,7 +248,7 @@ export default function MoviesPage() {
                   ))}
                 </select>
               </div>
-              <FilterBar filters={filters} onFiltersChange={handleFiltersChange} onReset={handleReset} showGenres={false} />
+              <FilterBar filters={filters} onFiltersChange={handleFiltersChange} onReset={handleReset} showGenres={false} directorName={directorName} />
               <button type="button" onClick={() => setDrawerOpen(false)} className="btn btn-primary mt-8 w-full">
                 Show {total.toLocaleString('en-US')} {total === 1 ? 'film' : 'films'}
               </button>
