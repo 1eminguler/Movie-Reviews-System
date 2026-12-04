@@ -17,6 +17,7 @@ import {
   useMyReviews,
   useUpdateMyReview,
 } from '../hooks/useReviews.ts'
+import { toPlainText } from '../lib/format.ts'
 import type { Review } from '../types.ts'
 
 function formatDate(iso: string): string {
@@ -181,7 +182,7 @@ function MyReviewRow({ review }: { review: Review }) {
           <>
             {review.review_text && (
               <p className="max-w-[70ch] text-[16px] leading-relaxed text-ink whitespace-pre-line">
-                {review.review_text}
+                {toPlainText(review.review_text)}
               </p>
             )}
 

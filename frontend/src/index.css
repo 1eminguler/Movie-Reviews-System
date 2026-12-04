@@ -67,6 +67,8 @@
     'WONK' 1;
   font-weight: 420;
   letter-spacing: -0.03em;
+  /* Sıkı harf aralığında boşluklar da daralıyor ve küçük başlıklarda kelimeler birleşiyordu */
+  word-spacing: 0.08em;
 }
 .font-display.font-bold,
 .font-display.font-semibold {
@@ -76,6 +78,17 @@
 .font-display i {
   font-style: italic;
   font-weight: 380;
+}
+
+/* Alıntı metni: başlık ayarları (144 optik boyut, sıkı harf aralığı) uzun italik metinde kelimeleri
+   birbirine yapıştırıyordu. Optik boyut yazı büyüklüğüne göre seçilir, aralık normale döner. */
+.font-display.quote-text {
+  font-optical-sizing: auto;
+  font-variation-settings:
+    'SOFT' 30,
+    'WONK' 0;
+  letter-spacing: 0;
+  word-spacing: 0.06em;
 }
 
 /* Sayfa yatay boşluğu: her sayfa tam genişlik, iki kenar eşit */
