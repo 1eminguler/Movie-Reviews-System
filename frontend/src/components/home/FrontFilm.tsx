@@ -58,7 +58,12 @@ export default function FrontFilm({ movie }: { movie: Movie }) {
                   &ldquo;{trimQuote(review.review_text!, 200)}&rdquo;
                 </blockquote>
                 <figcaption className="mt-3 flex flex-wrap items-center gap-3 text-[14px] text-mute">
-                  <span className="text-ink">{review.username}</span>
+                  <Link
+                    to={`/u/${encodeURIComponent(review.username)}`}
+                    className="text-ink underline-offset-4 hover:underline"
+                  >
+                    {review.username}
+                  </Link>
                   <RatingStars value={review.rating} size="sm" />
                   <SentimentBadge status={review.sentiment_status} label={review.sentiment_label} />
                 </figcaption>

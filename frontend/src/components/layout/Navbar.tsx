@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { returnStateFor } from '../../auth/returnPath.ts'
 import { useAuth } from '../../auth/useAuth.ts'
+import Avatar from '../profile/Avatar.tsx'
 
 function SearchIcon() {
   return (
@@ -89,7 +90,21 @@ export default function Navbar({ overlay = false }: { overlay?: boolean }) {
             <div className="h-10 w-32 rounded-full bg-panel" />
           ) : isAuthenticated ? (
             <>
-              <NavLink to="/profile" className={navClass}>{user?.username ?? 'Profile'}</NavLink>
+              <NavLink
+                to="/profile"
+                className={({ isActive }) =>
+                  `${navClass({ isActive })} inline-flex items-center gap-2.5`
+                }
+              >
+                <Avatar
+                  url={user?.avatar_url}
+                  name={user?.display_name ?? user?.username ?? 'Profile'}
+                  sizeClass="h-7 w-7"
+                  textClass="text-[11px]"
+                  decorative
+                />
+                <span>{user?.username ?? 'Profile'}</span>
+              </NavLink>
               <button type="button" onClick={logout} className="btn btn-ghost btn-sm">Sign out</button>
             </>
           ) : (
