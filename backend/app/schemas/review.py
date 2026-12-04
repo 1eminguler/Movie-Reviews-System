@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -52,6 +52,14 @@ class ReviewRead(BaseModel):
     sentiment_status: SentimentStatus
     created_at: datetime
     updated_at: datetime
+
+
+class ReviewWithMovie(ReviewRead):
+    """Profil ve "yorumlarım" listeleri için film bilgisiyle yorum."""
+
+    movie_title: str
+    movie_poster_path: str | None
+    movie_release_date: date | None
 
 
 class SentimentSummary(BaseModel):

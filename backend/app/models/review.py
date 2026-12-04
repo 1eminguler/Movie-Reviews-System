@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum as PyEnum
 
@@ -65,3 +65,15 @@ class Review(Base):
     @property
     def username(self) -> str:
         return self.user.username
+
+    @property
+    def movie_title(self) -> str:
+        return self.movie.title
+
+    @property
+    def movie_poster_path(self) -> str | None:
+        return self.movie.poster_path
+
+    @property
+    def movie_release_date(self) -> date | None:
+        return self.movie.release_date

@@ -25,3 +25,16 @@ class UserRead(BaseModel):
     username: str
     email: str
     created_at: datetime
+
+
+class PublicUser(BaseModel):
+    """Herkese açık profil; email içermez."""
+
+    id: int
+    username: str
+    display_name: str | None = None
+    bio: str | None = None
+    avatar_url: str | None = None
+    created_at: datetime
+    review_count: int
+    list_count: int = 0
