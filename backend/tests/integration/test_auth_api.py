@@ -1,6 +1,7 @@
 import pytest
+from sqlalchemy import select
 
-from app.models import User
+from app.models import List, User
 
 pytestmark = pytest.mark.integration
 
@@ -125,3 +126,51 @@ def test_swagger_authorize_flow(client):
         "/users/me", headers={"Authorization": f"{token['token_type']} {token['access_token']}"}
     )
     assert response.status_code == 200
+
+
+def test_register_duplicate_username_differing_in_case_is_409(client):
+    register(client, username="Alice", email="alice@example.com")
+
+    response = register(client, username="alice", email="alice2@example.com")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Bu kullanıcı adı zaten kullanımda"}
+
+
+def test_register_duplicate_username_message(client):
+    register(client)
+
+    response = register(client, email="other@example.com")
+
+    assert response.json() == {"detail": "Bu kullanıcı adı zaten kullanımda"}
+
+
+@pytest.mark.parametrize("username", ["me", "ME"])
+def test_register_reserved_username_is_422(client, username):
+    response = register(client, username=username, email="me@example.com")
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("username:")
+
+
+def test_login_username_is_case_insensitive(client):
+    register(client, username="Alice", email="alice@example.com")
+
+    assert login(client, username="alice").status_code == 200
+    assert login(client, username="ALICE").status_code == 200
+
+
+def test_register_returns_profile_fields(client):
+    body = register(client).json()
+
+    assert body["display_name"] is None
+    assert body["bio"] is None
+    assert body["avatar_url"] is None
+
+
+def test_register_creates_default_lists(client, db):
+    user_id = register(client).json()["id"]
+
+    lists = db.scalars(select(List).where(List.user_id == user_id)).all()
+
+    assert sorted(lst.kind for lst in lists) == ["watched", "watchlist"]

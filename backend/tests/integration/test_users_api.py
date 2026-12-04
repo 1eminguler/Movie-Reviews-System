@@ -193,3 +193,132 @@ def test_users_me_still_returns_private_user(client, alice):
     assert body["username"] == "alice"
     assert "review_count" not in body
     assert client.get("/users/me").status_code == 401
+
+
+def test_users_me_includes_profile_fields(client, db, alice):
+    alice.display_name = "Alice A."
+    db.flush()
+
+    body = client.get("/users/me", headers=alice.headers).json()
+
+    assert body["display_name"] == "Alice A."
+    assert body["bio"] is None
+    assert body["avatar_url"] is None
+
+
+def test_public_profile_returns_display_name_and_bio(client, db, alice):
+    alice.display_name = "Alice A."
+    alice.bio = "Film sever."
+    db.flush()
+
+    body = client.get("/users/alice").json()
+
+    assert body["display_name"] == "Alice A."
+    assert body["bio"] == "Film sever."
+
+
+# --- PATCH /users/me ---------------------------------------------------------------
+
+
+def patch_me(client, user, **payload):
+    return client.patch("/users/me", json=payload, headers=user.headers)
+
+
+def test_patch_me_partial_update_keeps_other_fields(client, db, alice):
+    alice.bio = "Eski bio"
+    db.flush()
+
+    response = patch_me(client, alice, display_name="Alice A.")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["display_name"] == "Alice A."
+    assert body["bio"] == "Eski bio"
+    assert body["username"] == "alice"
+    assert body["email"] == "alice@example.com"
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_patch_me_blank_bio_and_display_name_become_null(client, db, alice, blank):
+    alice.display_name = "Alice A."
+    alice.bio = "Eski bio"
+    db.flush()
+
+    body = patch_me(client, alice, display_name=blank, bio=blank).json()
+
+    assert body["display_name"] is None
+    assert body["bio"] is None
+
+
+def test_patch_me_null_clears_bio(client, db, alice):
+    alice.bio = "Eski bio"
+    db.flush()
+
+    assert patch_me(client, alice, bio=None).json()["bio"] is None
+
+
+def test_patch_me_empty_body_is_422(client, alice):
+    response = patch_me(client, alice)
+
+    assert response.status_code == 422
+
+
+def test_patch_me_null_username_is_422(client, alice):
+    assert patch_me(client, alice, username=None).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("username", "ab"), ("username", "x" * 51), ("display_name", "x" * 51), ("bio", "x" * 501)],
+)
+def test_patch_me_length_limits_are_422(client, alice, field, value):
+    response = patch_me(client, alice, **{field: value})
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith(f"{field}:")
+
+
+@pytest.mark.parametrize("username", ["me", "Me"])
+def test_patch_me_reserved_username_is_422(client, alice, username):
+    assert patch_me(client, alice, username=username).status_code == 422
+
+
+def test_patch_me_username_change_keeps_old_token_valid(client, alice):
+    response = patch_me(client, alice, username="alice_new")
+
+    assert response.status_code == 200
+    assert response.json()["username"] == "alice_new"
+    me = client.get("/users/me", headers=alice.headers)
+    assert me.status_code == 200
+    assert me.json()["username"] == "alice_new"
+    assert client.get("/users/alice_new").status_code == 200
+    assert client.get("/users/alice").status_code == 404
+
+
+def test_patch_me_case_only_username_change_is_allowed(client, alice):
+    response = patch_me(client, alice, username="Alice")
+
+    assert response.status_code == 200
+    assert response.json()["username"] == "Alice"
+
+
+@pytest.mark.parametrize("taken", ["alice", "Alice", "ALICE"])
+def test_patch_me_username_taken_is_409(client, alice, bob, taken):
+    response = patch_me(client, bob, username=taken)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Bu kullanıcı adı zaten kullanımda"}
+
+
+def test_patch_me_without_token_is_401(client):
+    assert client.patch("/users/me", json={"bio": "x"}).status_code == 401
+
+
+def test_patch_me_updates_updated_at(client, db, alice):
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    db.execute(update(User).where(User.id == alice.id).values(updated_at=old))
+
+    patch_me(client, alice, bio="Yeni bio")
+
+    db.expire_all()
+    assert db.get(User, alice.id).updated_at > old

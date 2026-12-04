@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DbSession
@@ -14,10 +14,19 @@ from app.schemas.user import UserCreate, UserRead
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-CONFLICT_MESSAGES = {
-    "users_username_key": "Bu kullanıcı adı zaten kullanımda",
-    "users_email_key": "Bu email zaten kullanımda",
-}
+USERNAME_TAKEN = "Bu kullanıcı adı zaten kullanımda"
+
+
+def user_conflict(exc: IntegrityError) -> HTTPException:
+    # users_username_key ve idx_users_username_lower (harf duyarsız) ikisi de "username" içerir.
+    constraint = violated_constraint(exc) or ""
+    if "username" in constraint:
+        detail = USERNAME_TAKEN
+    elif "email" in constraint:
+        detail = "Bu email zaten kullanımda"
+    else:
+        detail = "Kullanıcı adı veya email zaten kullanımda"
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
@@ -32,17 +41,14 @@ def register(payload: UserCreate, db: DbSession) -> User:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        detail = CONFLICT_MESSAGES.get(
-            violated_constraint(exc), "Kullanıcı adı veya email zaten kullanımda"
-        )
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from None
+        raise user_conflict(exc) from None
     db.refresh(user)
     return user
 
 
 @router.post("/login", response_model=Token)
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession) -> Token:
-    user = db.scalar(select(User).where(User.username == form.username))
+    user = db.scalar(select(User).where(func.lower(User.username) == form.username.lower()))
     if user is None or not verify_password(form.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

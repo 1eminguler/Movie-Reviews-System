@@ -1,13 +1,15 @@
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.auth import user_conflict
 from app.api.deps import CurrentUser, DbSession
 from app.api.reviews import Paging, paginate_reviews
 from app.models import Review, User
 from app.schemas.common import Paginated
 from app.schemas.review import ReviewWithMovie
-from app.schemas.user import PublicUser, UserRead
+from app.schemas.user import PublicUser, UserRead, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -27,6 +29,19 @@ def read_me(current_user: CurrentUser) -> User:
     return current_user
 
 
+@router.patch("/me", response_model=UserRead)
+def update_me(payload: UserUpdate, current_user: CurrentUser, db: DbSession) -> User:
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(current_user, field, value)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise user_conflict(exc) from None
+    db.refresh(current_user)
+    return current_user
+
+
 @router.get("/me/reviews", response_model=Paginated[ReviewWithMovie])
 def list_my_reviews(current_user: CurrentUser, paging: Paging, db: DbSession) -> dict:
     return paginate_reviews(db, Review.user_id == current_user.id, paging, with_movie=True)
@@ -39,7 +54,12 @@ def read_public_profile(username: str, db: DbSession) -> PublicUser:
         select(func.count()).select_from(Review).where(Review.user_id == user.id)
     )
     return PublicUser(
-        id=user.id, username=user.username, created_at=user.created_at, review_count=review_count
+        id=user.id,
+        username=user.username,
+        display_name=user.display_name,
+        bio=user.bio,
+        created_at=user.created_at,
+        review_count=review_count,
     )
 
 

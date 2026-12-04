@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.enums import SentimentStatus
-from app.models import Director, Genre, Movie, MovieDetailView, Review, User
+from app.models import Director, Genre, List, ListItem, Movie, MovieDetailView, Review, User
 
 pytestmark = pytest.mark.integration
 
@@ -125,3 +125,47 @@ def test_second_review_for_same_user_and_movie_is_rejected(db):
     db.add(Review(movie_id=movie.id, user_id=user.id, rating=2))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+def test_new_user_gets_default_lists(db):
+    user = make_user(db)
+
+    lists = db.scalars(select(List).where(List.user_id == user.id)).all()
+
+    assert {(lst.name, lst.kind, lst.visibility) for lst in lists} == {
+        ("Watched", "watched", "private"),
+        ("Watchlist", "watchlist", "private"),
+    }
+
+
+def test_deleting_user_deletes_lists_and_items(db):
+    user = make_user(db)
+    movie = make_movie(db)
+    watched = db.scalars(select(List).where(List.user_id == user.id, List.kind == "watched")).one()
+    db.add(ListItem(list_id=watched.id, movie_id=movie.id))
+    db.flush()
+    user_id, list_id = user.id, watched.id
+
+    db.delete(user)
+    db.flush()
+    db.expunge_all()
+
+    assert db.scalars(select(List).where(List.user_id == user_id)).all() == []
+    assert db.scalars(select(ListItem).where(ListItem.list_id == list_id)).all() == []
+
+
+def test_list_name_is_unique_per_user(db):
+    user = make_user(db)
+    db.add(List(user_id=user.id, name="Watched"))
+
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_user_profile_columns_default_to_null(db):
+    user = make_user(db)
+    db.refresh(user)
+
+    assert user.display_name is None
+    assert user.bio is None
+    assert user.updated_at is not None
