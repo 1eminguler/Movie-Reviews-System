@@ -8,6 +8,8 @@ pyjwt==2.15.1
 pwdlib[bcrypt]==0.3.1
 python-multipart==0.0.32
 google-genai==2.31.0
+# fastapi'nin dolaylı bağımlılığı; 1.46.0 get_logger imzasını değiştirdi ve TestClient'ı bozuyor
+opentelemetry-api==1.45.3
 
 # dev
 pytest==9.1.1
