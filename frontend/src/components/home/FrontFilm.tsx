@@ -54,7 +54,7 @@ export default function FrontFilm({ movie }: { movie: Movie }) {
           <div className="mt-8 space-y-6">
             {quotes.map((review) => (
               <figure key={review.id} className="border-l-2 border-accent/70 pl-5">
-                <blockquote className="font-display text-[22px] italic leading-snug text-ink/90">
+                <blockquote className="font-display quote-text text-[22px] italic leading-snug text-ink/90">
                   &ldquo;{trimQuote(review.review_text!, 200)}&rdquo;
                 </blockquote>
                 <figcaption className="mt-3 flex flex-wrap items-center gap-3 text-[14px] text-mute">

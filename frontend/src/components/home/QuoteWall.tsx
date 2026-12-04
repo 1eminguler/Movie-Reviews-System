@@ -74,7 +74,7 @@ export default function QuoteWall({ topMovies }: { topMovies: Movie[] }) {
             <span className="font-display absolute left-6 top-0 text-[180px] leading-none text-accent/90" aria-hidden="true">
               &ldquo;
             </span>
-            <blockquote className="font-display text-[clamp(26px,2.8vw,42px)] italic leading-[1.2] text-ink">
+            <blockquote className="font-display quote-text text-[clamp(26px,2.8vw,42px)] italic leading-[1.2] text-ink">
               {trimQuote(lead.review.review_text!, 220)}
             </blockquote>
             <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-[15px]">
