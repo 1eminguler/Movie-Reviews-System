@@ -29,14 +29,16 @@ def not_found(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
-def paginate_reviews(db: Session, condition: ColumnElement[bool], paging: PageParams) -> dict:
+def paginate_reviews(
+    db: Session, condition: ColumnElement[bool], paging: PageParams, *, with_movie: bool = False
+) -> dict:
     total = db.scalar(select(func.count()).select_from(Review).where(condition))
-    # username için users tek JOIN ile gelir; yorum başına ek sorgu yok.
+    # username (ve istenirse film) tek JOIN ile gelir; yorum başına ek sorgu yok.
+    query = select(Review).join(Review.user).options(contains_eager(Review.user))
+    if with_movie:
+        query = query.join(Review.movie).options(contains_eager(Review.movie))
     items = db.scalars(
-        select(Review)
-        .join(Review.user)
-        .options(contains_eager(Review.user))
-        .where(condition)
+        query.where(condition)
         .order_by(Review.created_at.desc(), Review.id.desc())
         .offset(paging.offset)
         .limit(paging.page_size)
@@ -133,11 +135,6 @@ def update_my_review(
 def delete_my_review(movie_id: int, current_user: CurrentUser, db: DbSession) -> None:
     db.delete(get_own_review(db, movie_id, current_user))
     db.commit()
-
-
-@router.get("/users/me/reviews", response_model=Paginated[ReviewRead])
-def list_my_reviews(current_user: CurrentUser, paging: Paging, db: DbSession) -> dict:
-    return paginate_reviews(db, Review.user_id == current_user.id, paging)
 
 
 @router.get("/movies/{movie_id}/sentiment-summary", response_model=SentimentSummary)
