@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { getErrorMessage } from '../../api/errors.ts'
+import { returnStateFor } from '../../auth/returnPath.ts'
 import { useAuth } from '../../auth/useAuth.ts'
 import {
   useCreateReview,
@@ -58,14 +59,14 @@ export default function ReviewForm({
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Link
             to="/login"
-            state={{ from: location.pathname }}
+            state={returnStateFor(location)}
             className="btn btn-primary"
           >
             Sign in
           </Link>
           <Link
             to="/register"
-            state={{ from: location.pathname }}
+            state={returnStateFor(location)}
             className="btn btn-ghost"
           >
             Create account
