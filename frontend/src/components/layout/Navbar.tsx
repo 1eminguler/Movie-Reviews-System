@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { returnStateFor } from '../../auth/returnPath.ts'
 import { useAuth } from '../../auth/useAuth.ts'
 
 function SearchIcon() {
@@ -93,8 +94,8 @@ export default function Navbar({ overlay = false }: { overlay?: boolean }) {
             </>
           ) : (
             <>
-              <NavLink to="/login" state={{ from: location.pathname }} className={navClass}>Sign in</NavLink>
-              <Link to="/register" state={{ from: location.pathname }} className="btn btn-light btn-sm">Create account</Link>
+              <NavLink to="/login" state={returnStateFor(location)} className={navClass}>Sign in</NavLink>
+              <Link to="/register" state={returnStateFor(location)} className="btn btn-light btn-sm">Create account</Link>
             </>
           )}
         </div>
@@ -149,8 +150,8 @@ export default function Navbar({ overlay = false }: { overlay?: boolean }) {
                 </button>
               ) : (
                 <>
-                  <Link to="/register" state={{ from: location.pathname }} onClick={closeMenu} className="btn btn-light w-full">Create account</Link>
-                  <Link to="/login" state={{ from: location.pathname }} onClick={closeMenu} className="btn btn-ghost w-full">Sign in</Link>
+                  <Link to="/register" state={returnStateFor(location)} onClick={closeMenu} className="btn btn-light w-full">Create account</Link>
+                  <Link to="/login" state={returnStateFor(location)} onClick={closeMenu} className="btn btn-ghost w-full">Sign in</Link>
                 </>
               )}
             </div>

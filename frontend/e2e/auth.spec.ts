@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { cardName, DEMO_USER, movieByTitle, reviewsOf } from './demo-data.ts'
+import { DEMO_USER, movieByTitle, reviewsOf } from './demo-data.ts'
 
 const nav = (page: import('@playwright/test').Page) =>
   page.getByRole('navigation', { name: 'Primary navigation' })
@@ -18,6 +18,29 @@ test('demo hesabıyla giriş ve çıkış', async ({ page }) => {
 
   await nav(page).getByRole('button', { name: 'Sign out' }).click()
   await expect(nav(page).getByRole('link', { name: 'Sign in' })).toBeVisible()
+})
+
+test('giriş sonrası kullanıcı geldiği sayfaya (filtreleriyle) döner', async ({ page }) => {
+  await page.goto('movies?sort=title&order=asc')
+  await nav(page).getByRole('link', { name: 'Sign in' }).click()
+
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByLabel('Username').fill(DEMO_USER.username)
+  await page.getByLabel('Password').fill(DEMO_USER.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+
+  await expect(nav(page).getByRole('link', { name: DEMO_USER.username })).toBeVisible()
+  await expect(page).toHaveURL(/\/movies\?sort=title&order=asc$/)
+})
+
+test('korumalı sayfadan girişe yönlenen kullanıcı girişten sonra o sayfaya döner', async ({ page }) => {
+  await page.goto('profile')
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByLabel('Username').fill(DEMO_USER.username)
+  await page.getByLabel('Password').fill(DEMO_USER.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+
+  await expect(page).toHaveURL(/\/profile$/)
 })
 
 test('yanlış parola ile giriş hata mesajı verir', async ({ page }) => {
@@ -47,14 +70,8 @@ test('kayıt olan kullanıcı oturum açar, yorum ekler ve yorum listede analiz 
   await page.getByLabel('Password').fill(user.password)
   await page.getByRole('button', { name: 'Create account' }).click()
 
-  // Kayıt oturumu açar. Not: uygulama şu an geldiği sayfaya değil ana sayfaya döndürüyor (GuestRoute
-  // yönlendirmesi önce çalışıyor); bu yüzden filme arayüzden dönülür. Sayfa yenilemek demo API'nin
-  // bellekteki verisini (yeni kullanıcı dahil) sıfırlayacağı için page.goto kullanılmaz.
+  // Kayıt oturumu açar ve kullanıcı geldiği film sayfasına döner
   await expect(nav(page).getByRole('link', { name: user.username })).toBeVisible()
-  const search = page.getByRole('searchbox', { name: 'Search movies' })
-  await search.fill(movie.title)
-  await search.press('Enter')
-  await page.getByRole('link', { name: cardName(movie), exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/movies/${movie.id}$`))
 
   const postButton = writeSection.getByRole('button', { name: 'Post review' })

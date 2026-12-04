@@ -11,6 +11,7 @@ import { RiseWords } from '../components/motion/Reveal.tsx'
 import { TMDB_IMAGE_BASE } from '../config.ts'
 import { useMovies } from '../hooks/useMovies.ts'
 import { EASE_ENTER } from '../lib/motion.ts'
+import { getReturnPath } from '../auth/returnPath.ts'
 
 type AuthMode = 'login' | 'register'
 
@@ -25,8 +26,7 @@ export default function AuthPage({ mode }: { mode: AuthMode }) {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
   const location = useLocation()
-  const state = location.state as { from?: string } | undefined
-  const from = state?.from || '/'
+  const from = getReturnPath(location.state)
 
   const { data } = useMovies({ sort: 'review_count', order: 'desc', page_size: 42 })
   const wall = useMemo(
