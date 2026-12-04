@@ -250,6 +250,19 @@ textarea.field {
   }
 }
 
+/* Liste kartı: hover'da kapak 2px yükselir */
+.list-card-cover {
+  transition:
+    transform 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .list-card-link:hover .list-card-cover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+  }
+}
+
 /* Yıldız seçim tepkisi */
 @keyframes star-bounce {
   0% {
