@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { queryKeys } from '../../api/queryKeys.ts'
 import { getMovieReviews } from '../../api/reviews.ts'
 import { TMDB_IMAGE_BASE } from '../../config.ts'
-import { trimQuote } from '../../lib/format.ts'
+import { toPlainText, trimQuote } from '../../lib/format.ts'
 import type { Movie, Review } from '../../types.ts'
 import { SectionHeading } from '../movies/PosterRail.tsx'
 import RatingStars from '../ui/RatingStars.tsx'
@@ -108,7 +108,7 @@ export default function QuoteWall({ topMovies }: { topMovies: Movie[] }) {
                     <RatingStars value={review.rating} size="sm" />
                     <SentimentBadge status={review.sentiment_status} label={review.sentiment_label} />
                   </span>
-                  <span className="mt-3 line-clamp-3 text-[15px] leading-relaxed text-ink/80" style={{ display: "-webkit-box" }}>{review.review_text}</span>
+                  <span className="mt-3 line-clamp-3 text-[15px] leading-relaxed text-ink/80" style={{ display: "-webkit-box" }}>{toPlainText(review.review_text!)}</span>
                 </span>
               </Link>
             ))}

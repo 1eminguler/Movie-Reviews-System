@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { toPlainText } from '../../lib/format.ts'
 import type { Review } from '../../types.ts'
 import RatingStars from '../ui/RatingStars.tsx'
 import SentimentBadge from '../ui/SentimentBadge.tsx'
@@ -38,7 +39,7 @@ export default function ReviewItem({
 
   const isOwner = Boolean(currentUserId && currentUserId === review.user_id)
   const isUpdated = review.updated_at && review.updated_at !== review.created_at
-  const text = review.review_text ?? ''
+  const text = useMemo(() => toPlainText(review.review_text ?? ''), [review.review_text])
   const isLong = text.length > TEXT_TRUNCATE_LIMIT
 
   const displayText =
