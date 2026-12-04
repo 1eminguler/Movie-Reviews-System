@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectMovieCards, genres, movies, sortMovies } from './demo-data.ts'
+import { expectMovieCards, genres, movieByTitle, movies, sortMovies } from './demo-data.ts'
 
 // Film listesinin varsayılan sırası: en çok yorumlanan önce
 const byDefault = (list = movies) => sortMovies(list, 'review_count', 'desc')
@@ -107,4 +107,57 @@ test('sayfalama ikinci sayfayı gösterir', async ({ page }) => {
 
   await expect(page).toHaveURL(/page=2/)
   await expectMovieCards(page, expected.slice(24))
+})
+
+test('yönetmen filtresi arama ile seçilir ve listeyi daraltır', async ({ page }) => {
+  // Demo verisinde en çok filmi olan yönetmenlerden biri
+  const directorName = 'Christopher Nolan'
+  const sample = movies.find((m) => m.director_names.includes(directorName))!
+  const directorId = sample.director_ids[sample.director_names.indexOf(directorName)]
+  const expected = byDefault(movies.filter((m) => m.director_ids.includes(directorId)))
+  expect(expected.length).toBeGreaterThan(1)
+
+  await page.goto('movies')
+  await page.getByRole('button', { name: 'More filters' }).click()
+  const drawer = page.getByRole('dialog', { name: 'More filters' })
+
+  await drawer.getByLabel('Director').fill('nolan')
+  // Sonuç klavyeyle seçilir
+  await drawer.getByRole('button', { name: directorName, exact: true }).focus()
+  await page.keyboard.press('Enter')
+
+  await expect(drawer.getByText(directorName, { exact: true })).toBeVisible()
+  await expect(drawer.getByRole('button', { name: 'Remove director filter' })).toBeVisible()
+  await drawer.getByRole('button', { name: 'Close filters' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`director_id=${directorId}`))
+  await expectMovieCards(page, expected)
+})
+
+test('dil filtresi seçilince URL ve film listesi güncellenir', async ({ page }) => {
+  const expected = byDefault(movies.filter((m) => m.original_language === 'it'))
+  expect(expected.length).toBeGreaterThan(0)
+
+  await page.goto('movies')
+  await page.getByRole('button', { name: 'More filters' }).click()
+  const drawer = page.getByRole('dialog', { name: 'More filters' })
+
+  await drawer.getByLabel('Language').selectOption('it')
+  await drawer.getByRole('button', { name: 'Close filters' }).click()
+
+  await expect(page).toHaveURL(/language=it/)
+  await expectMovieCards(page, expected)
+})
+
+test('URL üzerinden director_id ile açılınca çekmecedeki rozet yönetmen adını gösterir', async ({ page }) => {
+  const sample = movieByTitle('Parasite')
+  const directorId = sample.director_ids[0]
+  const directorName = sample.director_names[0]
+
+  await page.goto(`movies?director_id=${directorId}`)
+  await page.getByRole('button', { name: 'More filters' }).click()
+  const drawer = page.getByRole('dialog', { name: 'More filters' })
+
+  await expect(drawer.getByText(directorName, { exact: true })).toBeVisible()
+  await expect(drawer.getByRole('button', { name: 'Remove director filter' })).toBeVisible()
 })

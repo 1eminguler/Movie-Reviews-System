@@ -41,7 +41,6 @@ function MovieDetailContent({ movie }: { movie: Movie }) {
 
   const year = releaseYear(movie)
   const formattedRuntime = formatRuntime(movie.runtime)
-  const directorsText = movie.director_names.length > 0 ? movie.director_names.join(', ') : 'Unknown'
   const backdropUrl = movie.backdrop_path ? `${TMDB_IMAGE_BASE}/w1280${movie.backdrop_path}` : null
   const myReview = myReviewQuery.data
 
@@ -124,7 +123,24 @@ function MovieDetailContent({ movie }: { movie: Movie }) {
                 </span>
               </div>
               <p className="pb-1 text-[15px] text-mute">
-                Directed by <span className="text-ink">{directorsText}</span>
+                Directed by{' '}
+                {movie.director_names.length > 0 ? (
+                  <span className="text-ink">
+                    {movie.director_names.map((name, index) => (
+                      <Fragment key={movie.director_ids[index] ?? name}>
+                        {index > 0 && ', '}
+                        <Link
+                          to={`/movies?director_id=${movie.director_ids[index]}`}
+                          className="text-ink underline-offset-4 hover:underline"
+                        >
+                          {name}
+                        </Link>
+                      </Fragment>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="text-ink">Unknown</span>
+                )}
               </p>
             </FadeUp>
             <FadeUp delay={0.52} className="mt-8 flex flex-wrap gap-3">

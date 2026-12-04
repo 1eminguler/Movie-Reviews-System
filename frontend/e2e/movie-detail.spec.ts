@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { movieByTitle, reviewsOf } from './demo-data.ts'
+import { expectMovieCards, movieByTitle, movies, reviewsOf, sortMovies } from './demo-data.ts'
 
 const LABELS = { positive: 'Positive', neutral: 'Neutral', negative: 'Negative' } as const
 
@@ -39,4 +39,21 @@ test('film detayı başlık, ortalama puan, yorumlar ve duygu etiketlerini göst
       name: `Sentiment distribution: ${pos}% positive, ${neu}% neutral, ${neg}% negative`,
     }),
   ).toBeVisible()
+})
+
+test('film detayındaki yönetmen bağlantısı filtrelenmiş film listesine gider', async ({ page }) => {
+  const movie = movieByTitle('Parasite')
+  const directorId = movie.director_ids[0]
+  const directorName = movie.director_names[0]
+  const expected = sortMovies(
+    movies.filter((m) => m.director_ids.includes(directorId)),
+    'review_count',
+    'desc',
+  )
+
+  await page.goto(`movies/${movie.id}`)
+  await page.getByRole('link', { name: directorName, exact: true }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/movies\\?director_id=${directorId}`))
+  await expectMovieCards(page, expected)
 })
