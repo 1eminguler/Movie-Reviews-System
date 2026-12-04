@@ -89,6 +89,15 @@ test('sıralama ve yön değişince sıra değişir', async ({ page }) => {
   await expectMovieCards(page, sortMovies(movies, 'release_date', 'desc'))
 })
 
+// Not: demo verisinde her filmin 6 yorumu olduğu için bu sıra ham ortalamayla aynı çıkar;
+// az yorumlu filmlerin geriye düşmesi backend testlerinde (sort=weighted_rating) denetlenir.
+test('ağırlıklı puan sıralaması seçilince URL ve sıra güncellenir', async ({ page }) => {
+  await page.goto('movies')
+  await page.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Top rated (weighted)' })
+  await expect(page).toHaveURL(/sort=weighted_rating/)
+  await expectMovieCards(page, sortMovies(movies, 'weighted_rating', 'desc'))
+})
+
 test('sayfalama ikinci sayfayı gösterir', async ({ page }) => {
   const expected = byDefault()
   expect(expected.length).toBeGreaterThan(24)

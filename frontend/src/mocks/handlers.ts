@@ -12,6 +12,8 @@ interface DemoData {
 }
 
 const ANALYSIS_MS = 2500
+// Backend'deki WEIGHTED_RATING_MIN_REVIEWS varsayılanıyla aynı
+const WEIGHTED_MIN_REVIEWS = 5
 const LATENCY_MS = 250
 
 export function createHandlers(data: DemoData) {
@@ -31,6 +33,17 @@ export function createHandlers(data: DemoData) {
     const header = request.headers.get('Authorization') ?? ''
     const userId = tokens.get(header.replace(/^Bearer /, ''))
     return users.find((u) => u.id === userId)
+  }
+
+  // Backend'deki Bayesian ağırlıklı puan: W = (v·R + m·C) / (v + m); C tüm yorumların ortalaması,
+  // yorumsuz filmde null (sıralamada sona kalır)
+  function sortValueOf(sort: string): (m: Movie) => Movie[keyof Movie] {
+    if (sort !== 'weighted_rating') return (m) => m[sort as keyof Movie]
+    const c = reviews.reduce((sum, r) => sum + r.rating, 0) / Math.max(reviews.length, 1)
+    return (m) =>
+      m.review_count > 0 && m.avg_rating !== null
+        ? (m.review_count * m.avg_rating + WEIGHTED_MIN_REVIEWS * c) / (m.review_count + WEIGHTED_MIN_REVIEWS)
+        : null
   }
 
   function paginate<T>(items: T[], params: URLSearchParams): Paginated<T> | Response {
@@ -134,9 +147,10 @@ export function createHandlers(data: DemoData) {
       })
       const sort = p.get('sort') ?? 'avg_rating'
       const dir = p.get('order') === 'asc' ? 1 : -1
+      const sortValue = sortValueOf(sort)
       list = [...list].sort((a, b) => {
-        const av = a[sort as keyof Movie]
-        const bv = b[sort as keyof Movie]
+        const av = sortValue(a)
+        const bv = sortValue(b)
         if (av === null) return 1
         if (bv === null) return -1
         return (av < bv ? -1 : av > bv ? 1 : 0) * dir
