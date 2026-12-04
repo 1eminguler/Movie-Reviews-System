@@ -99,6 +99,8 @@ function invalidateReviewQueries(
   queryClient.invalidateQueries({ queryKey: queryKeys.reviews.mine(movieId) })
   queryClient.invalidateQueries({ queryKey: queryKeys.reviews.myListAll })
   queryClient.invalidateQueries({ queryKey: queryKeys.sentimentSummary(movieId) })
+  // Profildeki yorum sayısı ve yorum listeleri de güncellenir
+  queryClient.invalidateQueries({ queryKey: queryKeys.users.all })
   // Ortalama puan ve yorum sayısı değiştiği için film listesi ve detayı da yenilenir
   queryClient.invalidateQueries({ queryKey: queryKeys.movies.all })
 }

@@ -1,5 +1,7 @@
 import type { DirectorSearch, MovieFilters, PageParams } from '../types.ts'
 
+const norm = (username: string) => username.trim().toLowerCase()
+
 export const queryKeys = {
   me: ['me'] as const,
   movies: {
@@ -20,4 +22,20 @@ export const queryKeys = {
   },
   sentimentSummary: (movieId: number) =>
     ['sentiment-summary', movieId] as const,
+  users: {
+    all: ['users'] as const,
+    profile: (username: string) => ['users', 'profile', norm(username)] as const,
+    reviewsAll: ['users', 'reviews'] as const,
+    reviewsOfUser: (username: string) => ['users', 'reviews', norm(username)] as const,
+    reviews: (username: string, params: PageParams) =>
+      ['users', 'reviews', norm(username), params] as const,
+  },
+  lists: {
+    all: ['lists'] as const,
+    ofUser: (username: string) => ['lists', 'user', norm(username)] as const,
+    detailAll: (id: number) => ['lists', 'detail', id] as const,
+    detail: (id: number, params: PageParams) => ['lists', 'detail', id, params] as const,
+    myForMovieAll: ['lists', 'my-for-movie'] as const,
+    myForMovie: (movieId: number) => ['lists', 'my-for-movie', movieId] as const,
+  },
 }

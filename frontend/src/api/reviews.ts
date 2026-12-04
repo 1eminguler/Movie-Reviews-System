@@ -5,6 +5,7 @@ import type {
   Review,
   ReviewCreate,
   ReviewUpdate,
+  ReviewWithMovie,
   SentimentSummary,
 } from '../types.ts'
 import { api, cleanParams } from './client.ts'
@@ -74,8 +75,8 @@ export async function deleteMyReview(movieId: number): Promise<void> {
 
 export async function getMyReviews(
   params: PageParams = {},
-): Promise<Paginated<Review>> {
-  const response = await api.get<Paginated<Review>>('/users/me/reviews', {
+): Promise<Paginated<ReviewWithMovie>> {
+  const response = await api.get<Paginated<ReviewWithMovie>>('/users/me/reviews', {
     params: cleanParams(params),
   })
   return response.data

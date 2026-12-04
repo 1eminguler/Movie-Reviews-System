@@ -32,6 +32,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.removeQueries({ queryKey: queryKeys.me })
     queryClient.removeQueries({ queryKey: queryKeys.reviews.mineAll })
     queryClient.removeQueries({ queryKey: queryKeys.reviews.myListAll })
+    queryClient.removeQueries({ queryKey: queryKeys.lists.all })
+    queryClient.invalidateQueries({ queryKey: queryKeys.users.all })
   }, [queryClient])
 
   const login = useCallback(
@@ -44,6 +46,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         queryFn: getMe,
         staleTime: 5 * 60 * 1000,
       })
+      queryClient.invalidateQueries({ queryKey: queryKeys.lists.all })
     },
     [queryClient],
   )
