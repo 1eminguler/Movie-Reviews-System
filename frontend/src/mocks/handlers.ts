@@ -16,14 +16,55 @@ const ANALYSIS_MS = 2500
 const WEIGHTED_MIN_REVIEWS = 5
 const LATENCY_MS = 250
 
-export function createHandlers(data: DemoData) {
+// Demo ziyaretçisinin değişiklikleri (kayıt olan kullanıcılar, oturumlar, yazılan yorumlar) tarayıcıda
+// bu anahtarda tutulur; sayfa yenilense de kalır. Biçim değişirse sürüm artırılır, eski kayıt yok sayılır.
+const STORAGE_KEY = 'movie_reviews_demo_v1'
+// Yeni kullanıcı kimlikleri örnek verideki kullanıcılarla (yorum sahipleri) çakışmasın
+const FIRST_NEW_USER_ID = 1_000_000
+
+type DemoUser = User & { password: string }
+
+interface StoredState {
+  users: DemoUser[]
+  tokens: [string, number][]
+  reviews: Review[]
+  nextReviewId: number
+}
+
+// Depolamaya erişilemezse (gizli sekme, engellenmiş çerez) demo eskisi gibi bellekte çalışır
+function loadState(storage: Storage | undefined): StoredState | null {
+  try {
+    const raw = storage?.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const state = JSON.parse(raw) as StoredState
+    if (!Array.isArray(state.users) || !Array.isArray(state.tokens) || !Array.isArray(state.reviews)) return null
+    return state
+  } catch {
+    return null
+  }
+}
+
+export function createHandlers(data: DemoData, storage?: Storage) {
   const movies = data.movies.map((m) => ({ ...m }))
   const reviews = data.reviews.map((r) => ({ ...r }))
-  const users: (User & { password: string })[] = [
+  const stored = loadState(storage)
+  const users: DemoUser[] = stored?.users ?? [
     { id: 1, username: 'demo', email: 'demo@example.com', password: 'demo1234', created_at: new Date().toISOString() },
   ]
-  const tokens = new Map<string, number>()
-  let nextReviewId = Math.max(...reviews.map((r) => r.id)) + 1
+  const tokens = new Map<string, number>(stored?.tokens ?? [])
+  let nextReviewId = Math.max(stored?.nextReviewId ?? 0, ...reviews.map((r) => r.id + 1))
+
+  // Yalnızca demo kullanıcılarının yorumları saklanır; örnek veri her açılışta JSON'dan gelir
+  const isOwnReview = (r: Review) => users.some((u) => u.id === r.user_id)
+
+  function saveState() {
+    try {
+      const state: StoredState = { users, tokens: [...tokens], reviews: reviews.filter(isOwnReview), nextReviewId }
+      storage?.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch {
+      // Depolama dolu ya da engelli: değişiklikler yalnızca bu oturumda kalır
+    }
+  }
 
   const toPublic = (u: User): User => ({ id: u.id, username: u.username, email: u.email, created_at: u.created_at })
   const url = (path: string) => `${API_URL}${path}`
@@ -74,6 +115,7 @@ export function createHandlers(data: DemoData) {
       review.sentiment_label = label
       review.sentiment_score = 0.82
       review.sentiment_status = 'done'
+      saveState()
     }, ANALYSIS_MS)
   }
 
@@ -87,6 +129,16 @@ export function createHandlers(data: DemoData) {
 
   const year = (m: Movie) => (m.release_date ? Number(m.release_date.slice(0, 4)) : null)
 
+  // Kayıtlı yorumlar örnek veriye eklenir; film ortalamaları yeniden hesaplanır, analizi yarıda
+  // kalmış (pending) yorumlar yeniden sıraya alınır
+  if (stored) {
+    for (const review of stored.reviews) {
+      reviews.push(review)
+      if (review.sentiment_status === 'pending') scheduleAnalysis(review)
+    }
+    for (const movieId of new Set(stored.reviews.map((r) => r.movie_id))) refreshMovie(movieId)
+  }
+
   return [
     http.all(url('/*'), async () => {
       await delay(LATENCY_MS)
@@ -98,8 +150,10 @@ export function createHandlers(data: DemoData) {
       if (!body.password || body.password.length < 8) return error(422, 'password: en az 8 karakter olmalı')
       if (users.some((u) => u.username === body.username)) return error(409, 'Bu kullanıcı adı zaten kullanımda')
       if (users.some((u) => u.email === body.email)) return error(409, 'Bu email zaten kullanımda')
-      const user = { id: users.length + 1, username: body.username, email: body.email, password: body.password, created_at: new Date().toISOString() }
+      const id = Math.max(FIRST_NEW_USER_ID, ...users.map((u) => u.id + 1))
+      const user = { id, username: body.username, email: body.email, password: body.password, created_at: new Date().toISOString() }
       users.push(user)
+      saveState()
       return HttpResponse.json(toPublic(user), { status: 201 })
     }),
 
@@ -109,6 +163,7 @@ export function createHandlers(data: DemoData) {
       if (!user) return error(401, 'Kullanıcı adı veya şifre hatalı')
       const token = crypto.randomUUID()
       tokens.set(token, user.id)
+      saveState()
       return HttpResponse.json({ access_token: token, token_type: 'bearer' })
     }),
 
@@ -192,6 +247,7 @@ export function createHandlers(data: DemoData) {
       reviews.push(review)
       refreshMovie(movieId)
       scheduleAnalysis(review)
+      saveState()
       return HttpResponse.json(review, { status: 201 })
     }),
 
@@ -215,6 +271,7 @@ export function createHandlers(data: DemoData) {
       }
       review.updated_at = new Date().toISOString()
       refreshMovie(review.movie_id)
+      saveState()
       return HttpResponse.json(review)
     }),
 
@@ -225,6 +282,7 @@ export function createHandlers(data: DemoData) {
       if (index === -1) return error(404, 'Yorum bulunamadı')
       const [removed] = reviews.splice(index, 1)
       refreshMovie(removed.movie_id)
+      saveState()
       return new HttpResponse(null, { status: 204 })
     }),
 
