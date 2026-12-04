@@ -15,6 +15,7 @@ const PAGE_SIZE = 24
 
 const SORT_LABELS: Record<MovieSort, string> = {
   review_count: 'Most reviewed',
+  weighted_rating: 'Top rated (weighted)',
   avg_rating: 'Highest rated',
   release_date: 'Release date',
   title: 'Title',

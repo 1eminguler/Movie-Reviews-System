@@ -127,7 +127,9 @@ export interface TokenResponse {
 // Film listesi filtreleri ve sayfalama
 // ---------------------------------------------------------------------
 
+// weighted_rating: Bayesian ağırlıklı puan; az yorumlu filmlerin puanı genel ortalamaya çekilir
 export const MOVIE_SORTS = [
+  'weighted_rating',
   'avg_rating',
   'review_count',
   'release_date',

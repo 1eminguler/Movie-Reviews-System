@@ -31,14 +31,21 @@ export function cardName(movie: Movie): string {
   return movie.release_date ? `${movie.title} (${movie.release_date.slice(0, 4)})` : movie.title
 }
 
-type SortKey = 'avg_rating' | 'review_count' | 'release_date' | 'title'
+type SortKey = 'avg_rating' | 'review_count' | 'release_date' | 'title' | 'weighted_rating'
+
+// Demo API'nin ağırlıklı puanı (src/mocks/handlers.ts ve backend ile aynı formül, m = 5)
+function weightedRating(movie: Movie): number | null {
+  if (movie.review_count === 0 || movie.avg_rating === null) return null
+  const c = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
+  return (movie.review_count * movie.avg_rating + 5 * c) / (movie.review_count + 5)
+}
 
 // Demo API'nin sıralamasıyla aynı (kararlı sıralama, null'lar sonda)
 export function sortMovies(list: Movie[], sort: SortKey, order: 'asc' | 'desc'): Movie[] {
   const dir = order === 'asc' ? 1 : -1
   return [...list].sort((a, b) => {
-    const av = a[sort]
-    const bv = b[sort]
+    const av = sort === 'weighted_rating' ? weightedRating(a) : a[sort]
+    const bv = sort === 'weighted_rating' ? weightedRating(b) : b[sort]
     if (av === null) return 1
     if (bv === null) return -1
     return (av < bv ? -1 : av > bv ? 1 : 0) * dir
