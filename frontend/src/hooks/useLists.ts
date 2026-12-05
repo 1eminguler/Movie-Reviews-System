@@ -82,15 +82,19 @@ export function useDeleteList(ownerUsername?: string) {
   return useMutation({
     mutationFn: (listId: number) => deleteList(listId),
     onSuccess: (_data, listId) => {
-      queryClient.removeQueries({
-        queryKey: queryKeys.lists.detailAll(listId),
-      })
+      // Silinen listenin detayı yenilenmez: sayfa hâlâ açıkken yeniden çekilirse 404 alınır.
+      // Önbellekteki kopya sayfadan çıkılınca etkisiz kalır ve süresi dolunca atılır.
+      const deletedDetail = queryKeys.lists.detailAll(listId)
       if (ownerUsername) {
         queryClient.invalidateQueries({
           queryKey: queryKeys.lists.ofUser(ownerUsername),
         })
       }
-      queryClient.invalidateQueries({ queryKey: queryKeys.lists.all })
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.lists.all,
+        predicate: (query) =>
+          !deletedDetail.every((part, i) => query.queryKey[i] === part),
+      })
       queryClient.invalidateQueries({ queryKey: queryKeys.lists.myForMovieAll })
       queryClient.invalidateQueries({ queryKey: queryKeys.users.all })
     },
