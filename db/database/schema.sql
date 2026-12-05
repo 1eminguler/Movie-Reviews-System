@@ -340,3 +340,14 @@ $$;
 CREATE TRIGGER trg_users_default_lists
   AFTER INSERT ON users
   FOR EACH ROW EXECUTE FUNCTION trg_users_create_default_lists();
+
+-- Profil fotoğrafı (#30, Faz 4). Frontend 256x256'ya küçültüp gönderir; backend türü
+-- (dosya imzasından) ve boyutu (en fazla 2 MB) doğrular. Ücretsiz sunucularda disk kalıcı
+-- olmadığı için görsel veritabanında tutulur; ayrı tablo users sorgularını şişirmez.
+CREATE TABLE user_avatars (
+  user_id      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  content_type VARCHAR(20) NOT NULL
+               CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  data         BYTEA NOT NULL CHECK (octet_length(data) BETWEEN 1 AND 2097152),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
