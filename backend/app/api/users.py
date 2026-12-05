@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import user_conflict
 from app.api.deps import CurrentUser, DbSession
 from app.api.reviews import Paging, paginate_reviews
-from app.models import Review, User
+from app.models import List, Review, User
 from app.schemas.common import Paginated
 from app.schemas.review import ReviewWithMovie
 from app.schemas.user import PublicUser, UserRead, UserUpdate
@@ -53,6 +53,12 @@ def read_public_profile(username: str, db: DbSession) -> PublicUser:
     review_count = db.scalar(
         select(func.count()).select_from(Review).where(Review.user_id == user.id)
     )
+    # Profil sahibi bakıyor olsa da yalnızca herkese açık listeler sayılır.
+    list_count = db.scalar(
+        select(func.count())
+        .select_from(List)
+        .where(List.user_id == user.id, List.visibility == "public")
+    )
     return PublicUser(
         id=user.id,
         username=user.username,
@@ -60,6 +66,7 @@ def read_public_profile(username: str, db: DbSession) -> PublicUser:
         bio=user.bio,
         created_at=user.created_at,
         review_count=review_count,
+        list_count=list_count,
     )
 
 
