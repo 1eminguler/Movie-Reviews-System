@@ -18,7 +18,7 @@ export default function RankedList({ movies, isLoading }: { movies?: Movie[]; is
   const current = list[active]
 
   return (
-    <section className="page-gutter py-14" aria-labelledby="ranked-title">
+    <section className="page-gutter py-14 [content-visibility:auto] [contain-intrinsic-size:auto_900px]" aria-labelledby="ranked-title">
       <SectionHeading id="ranked-title" title={<>Highest <em>rated</em></>} link={{ to: '/movies?sort=avg_rating&order=desc', label: 'See all' }} />
       <p className="-mt-5 mb-8 text-[15px] text-mute">Films with at least five reviews.</p>
 

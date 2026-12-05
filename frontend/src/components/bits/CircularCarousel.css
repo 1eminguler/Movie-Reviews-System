@@ -77,6 +77,10 @@
   top: 0;
 }
 
+.circular-carousel__ring {
+  will-change: transform;
+}
+
 .circular-carousel__tile {
   position: absolute;
   outline: 1px solid transparent;

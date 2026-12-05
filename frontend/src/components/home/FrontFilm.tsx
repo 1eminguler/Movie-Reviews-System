@@ -34,8 +34,8 @@ export default function FrontFilm({ movie }: { movie: Movie }) {
                 alt=""
                 loading="lazy"
                 className="absolute inset-0 h-full w-full object-cover transition-transform duration-[600ms] ease-[var(--ease-out)] group-hover:scale-[1.03]"
-                initial={reduce ? false : { opacity: 0, scale: 1.04 }}
-                animate={{ opacity: 1, scale: 1 }}
+                initial={reduce ? false : { opacity: 0, transform: 'scale(1.04)' }}
+                animate={{ opacity: 1, transform: 'scale(1)' }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.7, ease: EASE_ENTER }}
               />

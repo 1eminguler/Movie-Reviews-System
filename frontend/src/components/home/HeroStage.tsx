@@ -84,6 +84,7 @@ export default function HeroStage({ picks, index, onIndexChange }: HeroStageProp
             depthFade={0.6}
             innerShade={0.3}
             parallax={0.25}
+            stretch={0}
             onChange={onIndexChange}
             onItemClick={(_, i) => {
               if (i === index) navigate(`/movies/${picks[i].id}`, { viewTransition: true })

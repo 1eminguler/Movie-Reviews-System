@@ -27,8 +27,8 @@ export function RiseWords({
             <span className="inline-block overflow-hidden pb-[0.14em] -mb-[0.14em] pr-[0.04em] -mr-[0.04em] align-bottom">
               <motion.span
                 className="inline-block"
-                initial={reduce ? false : { y: '105%' }}
-                animate={{ y: '0%' }}
+                initial={reduce ? false : { transform: 'translateY(105%)' }}
+                animate={{ transform: 'translateY(0%)' }}
                 transition={{
                   duration: 0.7,
                   ease: EASE_ENTER,
@@ -60,8 +60,8 @@ export function FadeUp({
   return (
     <motion.div
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={reduce ? false : { opacity: 0, transform: 'translateY(12px)' }}
+      animate={{ opacity: 1, transform: 'translateY(0px)' }}
       transition={{ duration: 0.52, ease: EASE_ENTER, delay }}
     >
       {children}

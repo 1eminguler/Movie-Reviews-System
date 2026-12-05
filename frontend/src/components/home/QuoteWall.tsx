@@ -44,7 +44,7 @@ export default function QuoteWall({ topMovies }: { topMovies: Movie[] }) {
   const [lead, ...others] = entries
 
   return (
-    <section className="page-gutter py-14" aria-labelledby="quotes-title">
+    <section className="page-gutter py-14 [content-visibility:auto] [contain-intrinsic-size:auto_700px]" aria-labelledby="quotes-title">
       <SectionHeading id="quotes-title" title={<>What people are <em>saying</em></>} link={{ to: '/movies?sort=review_count&order=desc', label: 'Most reviewed' }} />
       {isLoading ? (
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
