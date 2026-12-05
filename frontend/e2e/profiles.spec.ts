@@ -105,6 +105,33 @@ test('profil düzenleme görünen ad, hakkında ve kullanıcı adı çakışmas�
   await expect(page.getByText(`@${nextUsername}`)).toBeVisible()
 })
 
+test('boşluklu kullanıcı adı olan hesap adını değiştirmeden profilini kaydedebilir', async ({
+  page,
+}) => {
+  const username = `Film Sever ${Math.random().toString(36).slice(2, 7)}`
+  await page.goto('register')
+  await page.getByLabel('Username').fill(username)
+  await page.getByLabel('Email').fill(`${username.replaceAll(' ', '_')}@example.com`)
+  await page.getByLabel('Password').fill('e2e-password-123')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(nav(page).getByRole('link', { name: username })).toBeVisible()
+
+  await page.goto('settings/profile')
+  await page.getByLabel('About').fill('Only the about line changes.')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/u/${encodeURIComponent(username)}$`))
+  await expect(page.getByText('Only the about line changes.')).toBeVisible()
+
+  // Yeni seçilen adda desen kuralı geçerliliğini korur
+  await page.goto('settings/profile')
+  await page.getByLabel('Username').fill('yeni ad')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.locator('#profile-username-error')).toHaveText(
+    'Username can only contain letters, digits, underscores, and dots.',
+  )
+})
+
 test('profil fotoğrafı yükleme ve kaldırma hem profilde hem üst barda görünür', async ({
   page,
 }) => {

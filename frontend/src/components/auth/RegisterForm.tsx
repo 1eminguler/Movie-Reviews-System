@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getErrorMessage } from '../../api/errors.ts'
+import { getErrorMessage, getValidationField } from '../../api/errors.ts'
 import { useAuth } from '../../auth/useAuth.ts'
 import AuthField from './AuthField.tsx'
 import FormError from './FormError.tsx'
@@ -42,7 +42,13 @@ export default function RegisterForm({ from }: { from: string }) {
       await register({ username: trimmedUsername, email: trimmedEmail, password })
       navigate(from, { replace: true })
     } catch (err) {
-      setErrorMsg(getErrorMessage(err))
+      // Sunucu bir alanı reddettiyse mesaj o alanın altında gösterilir ve alan işaretlenir
+      const message = getErrorMessage(err)
+      const field = getValidationField(err)
+      if (field === 'username') setUsernameError(message)
+      else if (field === 'email') setEmailError(message)
+      else if (field === 'password') setPasswordError(message)
+      else setErrorMsg(message)
     } finally {
       setIsSubmitting(false)
     }

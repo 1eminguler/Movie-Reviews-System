@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { getErrorMessage, getErrorStatus } from '../api/errors.ts'
+import { getErrorMessage, getErrorStatus, getValidationField } from '../api/errors.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import AuthField from '../components/auth/AuthField.tsx'
 import FormError from '../components/auth/FormError.tsx'
@@ -114,7 +114,9 @@ export default function EditProfilePage() {
       return
     }
 
-    if (!USERNAME_PATTERN.test(trimmedUsername)) {
+    // Desen yalnızca yeni seçilen kullanıcı adına uygulanır; backend'de desen yok ve
+    // kayıtta boşluklu adlar da açılabildiği için mevcut ad profil kaydını engellememeli
+    if (trimmedUsername !== user?.username && !USERNAME_PATTERN.test(trimmedUsername)) {
       setUsernameError(
         'Username can only contain letters, digits, underscores, and dots.',
       )
@@ -131,10 +133,14 @@ export default function EditProfilePage() {
       })
       navigate(`/u/${encodeURIComponent(updated.username)}`)
     } catch (err) {
-      if (getErrorStatus(err) === 409) {
-        setUsernameError(getErrorMessage(err))
+      const message = getErrorMessage(err)
+      const field = getValidationField(err)
+      if (getErrorStatus(err) === 409 || field === 'username') {
+        setUsernameError(message)
+      } else if (field === 'display_name') {
+        setDisplayNameError(message)
       } else {
-        setFormError(getErrorMessage(err))
+        setFormError(message)
       }
     }
   }
