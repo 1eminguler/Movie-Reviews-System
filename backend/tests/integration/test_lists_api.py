@@ -16,8 +16,8 @@ LIST_NOT_FOUND = {"detail": "Liste bulunamadı"}
 
 @pytest.fixture
 def make_movie(db):
-    def factory(title="List Movie"):
-        movie = Movie(tmdb_id=980_000 + next(_ids), title=title)
+    def factory(title="List Movie", poster_path=None):
+        movie = Movie(tmdb_id=980_000 + next(_ids), title=title, poster_path=poster_path)
         db.add(movie)
         db.flush()
         return movie
@@ -136,6 +136,7 @@ def test_user_lists_summary_shape_and_item_count(client, db, make_movie, alice):
         "visibility",
         "item_count",
         "updated_at",
+        "preview_posters",
     }
     assert item["name"] == "Açık"
     assert item["description"] == "Açıklama"
@@ -153,6 +154,29 @@ def test_user_lists_missing_user_is_404(client):
 
 def test_user_lists_invalid_token_is_401(client, alice):
     assert client.get("/users/alice/lists", headers=BAD_TOKEN).status_code == 401
+
+
+def test_user_lists_preview_posters_newest_first_max_four(client, db, make_movie, alice):
+    lst = make_list(db, alice, "Afişler", visibility="public")
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for day in range(6):
+        add_item(
+            db, lst, make_movie(poster_path=f"/p{day}.jpg"), added_at=base + timedelta(days=day)
+        )
+    add_item(db, lst, make_movie(), added_at=base + timedelta(days=10))  # afişsiz film atlanır
+
+    (item,) = client.get("/users/alice/lists").json()
+
+    assert item["item_count"] == 7
+    assert item["preview_posters"] == ["/p5.jpg", "/p4.jpg", "/p3.jpg", "/p2.jpg"]
+
+
+def test_user_lists_empty_list_has_no_preview_posters(client, db, alice):
+    make_list(db, alice, "Boş", visibility="public")
+
+    (item,) = client.get("/users/alice/lists").json()
+
+    assert item["preview_posters"] == []
 
 
 def test_user_lists_query_count_is_constant(client, db, make_movie, alice, statements):
@@ -226,6 +250,7 @@ def test_list_detail_shape_and_items_newest_first(client, db, make_movie, alice)
 
     assert body["owner_username"] == "alice"
     assert body["item_count"] == 2
+    assert body["preview_posters"] == []
     assert body["kind"] == "custom"
     items = body["items"]
     assert items["total"] == 2
@@ -287,6 +312,7 @@ def test_create_list_returns_custom_summary(client, alice):
     assert body["visibility"] == "public"
     assert body["kind"] == "custom"
     assert body["item_count"] == 0
+    assert body["preview_posters"] == []
     assert body["updated_at"]
 
 

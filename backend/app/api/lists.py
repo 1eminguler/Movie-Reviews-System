@@ -26,6 +26,7 @@ BUILTIN_NOT_DELETABLE = "Hazır listeler silinemez"
 BUILTIN_ONLY_VISIBILITY = "Hazır listelerde yalnızca görünürlük değiştirilebilir"
 ALREADY_IN_LIST = "Bu film zaten listede"
 NOT_IN_LIST = "Film bu listede değil"
+PREVIEW_POSTER_LIMIT = 4
 
 item_count = (
     select(func.count())
@@ -34,6 +35,16 @@ item_count = (
     .scalar_subquery()
     .label("item_count")
 )
+# Liste kartları için en fazla 4 afiş, en son eklenenden; afişi olmayan filmler atlanır.
+preview_posters = func.array(
+    select(Movie.poster_path)
+    .join(ListItem, ListItem.movie_id == Movie.id)
+    .where(ListItem.list_id == List.id, Movie.poster_path.is_not(None))
+    .order_by(ListItem.added_at.desc(), ListItem.movie_id.desc())
+    .limit(PREVIEW_POSTER_LIMIT)
+    .correlate(List)
+    .scalar_subquery()
+).label("preview_posters")
 # Hazır listeler (watched, watchlist) önce, sonra özel listeler en yeni oluşturulan önce.
 list_order = (
     case((List.kind == "watched", 0), (List.kind == "watchlist", 1), else_=2),
@@ -42,7 +53,7 @@ list_order = (
 )
 
 
-def summarize(lst: List, count: int) -> dict:
+def summarize(lst: List, count: int, posters: list[str]) -> dict:
     return {
         "id": lst.id,
         "name": lst.name,
@@ -51,6 +62,7 @@ def summarize(lst: List, count: int) -> dict:
         "visibility": lst.visibility,
         "item_count": count,
         "updated_at": lst.updated_at,
+        "preview_posters": posters,
     }
 
 
@@ -62,8 +74,9 @@ def get_own_list(db: Session, list_id: int, user: User) -> List:
     return lst
 
 
-def count_items(db: Session, list_id: int) -> int:
-    return db.scalar(select(func.count()).where(ListItem.list_id == list_id))
+def list_stats(db: Session, list_id: int) -> tuple[int, list[str]]:
+    count, posters = db.execute(select(item_count, preview_posters).where(List.id == list_id)).one()
+    return count, posters
 
 
 def commit_list(db: Session) -> None:
@@ -82,8 +95,10 @@ def list_user_lists(username: str, viewer: OptionalUser, db: DbSession) -> list[
     conditions: list[ColumnElement[bool]] = [List.user_id == owner.id]
     if viewer is None or viewer.id != owner.id:
         conditions.append(List.visibility == "public")
-    rows = db.execute(select(List, item_count).where(*conditions).order_by(*list_order)).all()
-    return [summarize(lst, count) for lst, count in rows]
+    rows = db.execute(
+        select(List, item_count, preview_posters).where(*conditions).order_by(*list_order)
+    ).all()
+    return [summarize(lst, count, posters) for lst, count, posters in rows]
 
 
 @router.post("/lists", response_model=ListSummary, status_code=status.HTTP_201_CREATED)
@@ -98,17 +113,19 @@ def create_list(payload: ListCreate, current_user: CurrentUser, db: DbSession) -
     db.add(lst)
     commit_list(db)
     db.refresh(lst)
-    return summarize(lst, 0)
+    return summarize(lst, 0, [])
 
 
 @router.get("/lists/{list_id}", response_model=ListDetail)
 def get_list(list_id: int, paging: Paging, viewer: OptionalUser, db: DbSession) -> dict:
     row = db.execute(
-        select(List, item_count).add_columns(User.username).join(User).where(List.id == list_id)
+        select(List, item_count, preview_posters, User.username)
+        .join(User)
+        .where(List.id == list_id)
     ).one_or_none()
     if row is None:
         raise not_found(LIST_NOT_FOUND)
-    lst, count, owner_username = row
+    lst, count, posters, owner_username = row
     if lst.visibility != "public" and (viewer is None or viewer.id != lst.user_id):
         raise not_found(LIST_NOT_FOUND)
     movies = db.scalars(
@@ -120,7 +137,7 @@ def get_list(list_id: int, paging: Paging, viewer: OptionalUser, db: DbSession) 
         .limit(paging.page_size)
     ).all()
     return {
-        **summarize(lst, count),
+        **summarize(lst, count, posters),
         "owner_username": owner_username,
         "items": {
             "items": movies,
@@ -143,7 +160,7 @@ def update_list(
         setattr(lst, field, value)
     commit_list(db)
     db.refresh(lst)
-    return summarize(lst, count_items(db, lst.id))
+    return summarize(lst, *list_stats(db, lst.id))
 
 
 @router.delete("/lists/{list_id}", status_code=status.HTTP_204_NO_CONTENT)

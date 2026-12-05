@@ -61,6 +61,8 @@ class ListSummary(BaseModel):
     visibility: ListVisibility
     item_count: int
     updated_at: datetime
+    # En fazla 4 afiş yolu, en son eklenen film önce; afişi olmayan filmler atlanır.
+    preview_posters: list[str]
 
 
 class ListDetail(ListSummary):
