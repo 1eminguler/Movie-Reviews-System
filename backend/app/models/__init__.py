@@ -3,7 +3,7 @@ from app.models.list import List, ListItem
 from app.models.movie import Director, Genre, Movie, movie_directors, movie_genres
 from app.models.movie_detail import MovieDetailView
 from app.models.review import Review
-from app.models.user import User
+from app.models.user import User, UserAvatar
 
 __all__ = [
     "Base",
@@ -15,6 +15,7 @@ __all__ = [
     "MovieDetailView",
     "Review",
     "User",
+    "UserAvatar",
     "movie_directors",
     "movie_genres",
 ]
