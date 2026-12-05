@@ -61,14 +61,14 @@ export default function PosterRail({ title, movies, isLoading, link }: PosterRai
   )
 
   return (
-    <section className="page-gutter py-14">
+    <section className="page-gutter py-14 [content-visibility:auto] [contain-intrinsic-size:auto_560px]">
       <SectionHeading title={title} link={link}>
         {arrowBtn(-1)}
         {arrowBtn(1)}
       </SectionHeading>
       <div
         ref={trackRef}
-        className="no-scrollbar -mx-[clamp(16px,3vw,56px)] flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-px-[clamp(16px,3vw,56px)] px-[clamp(16px,3vw,56px)] pb-2"
+        className="no-scrollbar -mx-[clamp(16px,3vw,56px)] flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-px-[clamp(16px,3vw,56px)] px-[clamp(16px,3vw,56px)] pb-2 [contain:layout_paint]"
       >
         {isLoading
           ? Array.from({ length: 8 }).map((_, i) => (
@@ -78,7 +78,7 @@ export default function PosterRail({ title, movies, isLoading, link }: PosterRai
               </div>
             ))
           : movies?.map((movie) => (
-              <MovieCard key={movie.id} movie={movie} className="w-[min(46vw,220px)] shrink-0 snap-start" />
+              <MovieCard key={movie.id} movie={movie} className="w-[min(46vw,220px)] shrink-0 snap-start [content-visibility:auto] [contain-intrinsic-size:220px_410px]" />
             ))}
       </div>
     </section>

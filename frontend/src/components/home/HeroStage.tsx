@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'motion/react'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { TMDB_IMAGE_BASE } from '../../config.ts'
 import { formatRuntime, releaseYear } from '../../lib/format.ts'
@@ -21,15 +21,6 @@ export default function HeroStage({ picks, index, onIndexChange }: HeroStageProp
   const reduce = useReducedMotion()
   const navigate = useNavigate()
   const movie = picks[index]
-  // İlk açılışta başlık/satır giriş animasyonu oynar; çark dönerken yeniden kurulup Layerize tetiklemez
-  const [switched, setSwitched] = useState(false)
-  const handleIndexChange = useCallback(
-    (next: number) => {
-      setSwitched(true)
-      onIndexChange(next)
-    },
-    [onIndexChange],
-  )
 
   const items = useMemo(
     () =>
@@ -94,7 +85,7 @@ export default function HeroStage({ picks, index, onIndexChange }: HeroStageProp
             innerShade={0.3}
             parallax={0.25}
             stretch={0}
-            onChange={handleIndexChange}
+            onChange={onIndexChange}
             onItemClick={(_, i) => {
               if (i === index) navigate(`/movies/${picks[i].id}`, { viewTransition: true })
             }}
@@ -102,7 +93,7 @@ export default function HeroStage({ picks, index, onIndexChange }: HeroStageProp
         </div>
       </div>
 
-      <div className="page-gutter relative shrink-0 pb-10 text-center">
+      <div className="page-gutter relative shrink-0 pb-10 text-center" key={movie.id}>
         <FadeUp className="mb-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[15px] text-mute">
           <span className="text-ink">This week&apos;s picks</span>
           <span className="tabular-nums">
@@ -116,7 +107,7 @@ export default function HeroStage({ picks, index, onIndexChange }: HeroStageProp
           ))}
         </FadeUp>
         <h1 id="hero-title" className="font-display mx-auto max-w-[18ch] text-[clamp(40px,5vw,84px)] leading-[0.95]">
-          {switched ? movie.title : <RiseWords text={movie.title} />}
+          <RiseWords text={movie.title} />
         </h1>
         <FadeUp delay={0.4} className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-[15px]">
           <span className="flex items-center gap-2">
