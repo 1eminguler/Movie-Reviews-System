@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toPlainText } from '../../lib/format.ts'
 import type { Review } from '../../types.ts'
 import RatingStars from '../ui/RatingStars.tsx'
@@ -51,9 +52,12 @@ export default function ReviewItem({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2.5">
-          <span className="font-display text-[22px] leading-none text-ink">
+          <Link
+            to={`/u/${encodeURIComponent(review.username)}`}
+            className="font-display text-[22px] leading-none text-ink underline-offset-4 hover:underline"
+          >
             {review.username}
-          </span>
+          </Link>
           {isOwner && (
             <span className="rounded-[6px] border border-line px-1.5 py-0.5 text-[13px] text-ink">
               You

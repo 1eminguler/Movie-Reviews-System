@@ -19,6 +19,12 @@ export type SentimentStatus = (typeof SENTIMENT_STATUSES)[number]
 export const RATING_MIN = 1
 export const RATING_MAX = 5
 
+export const LIST_KINDS = ['watched', 'watchlist', 'custom'] as const
+export type ListKind = (typeof LIST_KINDS)[number]
+
+export const LIST_VISIBILITIES = ['private', 'public'] as const
+export type ListVisibility = (typeof LIST_VISIBILITIES)[number]
+
 // ---------------------------------------------------------------------
 // Tablolar
 // ---------------------------------------------------------------------
@@ -70,7 +76,22 @@ export interface User {
   id: number
   username: string
   email: string
+  display_name: string | null
+  bio: string | null
+  avatar_url: string | null
   created_at: string // ISO tarih-saat
+}
+
+// Herkese açık kullanıcı profili: e-posta asla dönmez, list_count yalnızca açık listeleri sayar
+export interface PublicUser {
+  id: number
+  username: string
+  display_name: string | null
+  bio: string | null
+  avatar_url: string | null
+  created_at: string
+  review_count: number
+  list_count: number
 }
 
 // reviews
@@ -95,6 +116,38 @@ export interface SentimentSummary {
   pending: number
 }
 
+// Profil yorum listelerinde film bilgisini tek istekte döndürmek için genişletilmiş yorum
+export interface ReviewWithMovie extends Review {
+  movie_title: string
+  movie_poster_path: string | null
+  movie_release_date: string | null
+}
+
+// Liste kartlarında N ek istek atmamak için #30 backend konusuna eklenecek önizleme afişleri (en fazla 4, en yeniden eskiye)
+export interface ListSummary {
+  id: number
+  name: string
+  description: string | null
+  kind: ListKind
+  visibility: ListVisibility
+  item_count: number
+  updated_at: string
+  preview_posters: string[]
+}
+
+export interface ListDetail extends ListSummary {
+  owner_username: string
+  items: Paginated<Movie>
+}
+
+export interface MyListMembership {
+  id: number
+  name: string
+  kind: ListKind
+  visibility: ListVisibility
+  contains: boolean
+}
+
 // ---------------------------------------------------------------------
 // İstek gövdeleri
 // ---------------------------------------------------------------------
@@ -106,6 +159,20 @@ export interface ReviewCreate {
 }
 
 export type ReviewUpdate = Partial<ReviewCreate>
+
+export interface ProfileUpdate {
+  username?: string
+  display_name?: string | null
+  bio?: string | null
+}
+
+export interface ListCreate {
+  name: string
+  description?: string | null
+  visibility: ListVisibility
+}
+
+export type ListUpdate = Partial<ListCreate>
 
 export interface RegisterRequest {
   username: string // en fazla 50 karakter

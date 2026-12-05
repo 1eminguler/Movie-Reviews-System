@@ -57,11 +57,7 @@ export default function QuoteWall({ topMovies }: { topMovies: Movie[] }) {
         </div>
       ) : !lead ? null : (
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-          <Link
-            to={`/movies/${lead.movie.id}#reviews`}
-            viewTransition
-            className="group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-2xl p-8 sm:p-10 lg:col-span-7"
-          >
+          <article className="group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-2xl p-8 sm:p-10 lg:col-span-7">
             {lead.movie.backdrop_path && (
               <img
                 src={`${TMDB_IMAGE_BASE}/w1280${lead.movie.backdrop_path}`}
@@ -75,23 +71,32 @@ export default function QuoteWall({ topMovies }: { topMovies: Movie[] }) {
               &ldquo;
             </span>
             <blockquote className="font-display quote-text text-[clamp(26px,2.8vw,42px)] italic leading-[1.2] text-ink">
-              {trimQuote(lead.review.review_text!, 220)}
+              <Link
+                to={`/movies/${lead.movie.id}#reviews`}
+                viewTransition
+                className="after:absolute after:inset-0"
+              >
+                {trimQuote(lead.review.review_text!, 220)}
+              </Link>
             </blockquote>
             <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-[15px]">
-              <span className="text-ink">{lead.review.username}</span>
+              <Link
+                to={`/u/${encodeURIComponent(lead.review.username)}`}
+                className="relative z-10 text-ink underline-offset-4 hover:underline"
+              >
+                {lead.review.username}
+              </Link>
               <span className="text-mute">on {lead.movie.title}</span>
               <RatingStars value={lead.review.rating} size="sm" />
               <SentimentBadge status={lead.review.sentiment_status} label={lead.review.sentiment_label} />
             </div>
-          </Link>
+          </article>
 
           <div className="flex flex-col lg:col-span-5">
             {others.map(({ review, movie }) => (
-              <Link
+              <article
                 key={review.id}
-                to={`/movies/${movie.id}#reviews`}
-                viewTransition
-                className="group grid grid-cols-[64px_minmax(0,1fr)] gap-5 border-b border-line py-6 first:pt-0"
+                className="group relative grid grid-cols-[64px_minmax(0,1fr)] gap-5 border-b border-line py-6 first:pt-0"
               >
                 <span className="block overflow-hidden rounded-lg">
                   <img
@@ -102,15 +107,26 @@ export default function QuoteWall({ topMovies }: { topMovies: Movie[] }) {
                   />
                 </span>
                 <span className="min-w-0">
-                  <span className="font-display block text-[22px] leading-tight text-ink">{movie.title}</span>
+                  <Link
+                    to={`/movies/${movie.id}#reviews`}
+                    viewTransition
+                    className="font-display block text-[22px] leading-tight text-ink after:absolute after:inset-0"
+                  >
+                    {movie.title}
+                  </Link>
                   <span className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-mute">
-                    {review.username}
+                    <Link
+                      to={`/u/${encodeURIComponent(review.username)}`}
+                      className="relative z-10 text-ink/90 underline-offset-4 hover:underline"
+                    >
+                      {review.username}
+                    </Link>
                     <RatingStars value={review.rating} size="sm" />
                     <SentimentBadge status={review.sentiment_status} label={review.sentiment_label} />
                   </span>
                   <span className="mt-3 line-clamp-3 text-[15px] leading-relaxed text-ink/80" style={{ display: "-webkit-box" }}>{toPlainText(review.review_text!)}</span>
                 </span>
-              </Link>
+              </article>
             ))}
           </div>
         </div>

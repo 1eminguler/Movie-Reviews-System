@@ -5,6 +5,7 @@ import ClickSpark from '../components/bits/ClickSpark.tsx'
 import Counter from '../components/bits/Counter.tsx'
 import GlareHover from '../components/bits/GlareHover.tsx'
 import Noise from '../components/bits/Noise.tsx'
+import AddToListMenu from '../components/lists/AddToListMenu.tsx'
 import { FadeUp, RiseWords } from '../components/motion/Reveal.tsx'
 import { EASE_ENTER } from '../lib/motion.ts'
 import ReviewForm from '../components/reviews/ReviewForm.tsx'
@@ -150,6 +151,7 @@ function MovieDetailContent({ movie }: { movie: Movie }) {
               <a href="#reviews" className="btn btn-ghost">
                 Read {movie.review_count} {movie.review_count === 1 ? 'review' : 'reviews'}
               </a>
+              <AddToListMenu movieId={movie.id} />
             </FadeUp>
           </div>
         </div>

@@ -11,6 +11,14 @@ const ERROR_TRANSLATIONS: Record<string, string> = {
   'Bu filme zaten yorum yaptınız': "You've already reviewed this movie",
   'Yorum bulunamadı': 'Review not found',
   'Geçersiz veya süresi dolmuş token': 'Your session has expired. Sign in again',
+  'Kullanıcı bulunamadı': 'User not found',
+  'Liste bulunamadı': 'List not found',
+  'Bu isimde bir listeniz zaten var': 'You already have a list with this name.',
+  'Yerleşik listeler silinemez': 'Built-in lists cannot be deleted',
+  'Film zaten bu listede': 'This film is already in the list',
+  'Film bu listede değil': 'This film is not in this list',
+  'Desteklenmeyen dosya türü': 'Please upload a JPEG, PNG, or WebP image.',
+  'Dosya çok büyük': 'Image is too large (max 2 MB).',
 }
 
 export function getErrorMessage(error: unknown): string {
@@ -30,6 +38,10 @@ export function getErrorMessage(error: unknown): string {
 
     if (status === 422) {
       return 'Please check the highlighted fields'
+    }
+
+    if (status === 413) {
+      return 'Image is too large.'
     }
 
     if (!error.response) {

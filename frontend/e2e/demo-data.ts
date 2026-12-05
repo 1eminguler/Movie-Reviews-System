@@ -22,8 +22,26 @@ export function movieByTitle(title: string): Movie {
   return movie
 }
 
+export function movieById(id: number): Movie {
+  const movie = movies.find((m) => m.id === id)
+  if (!movie) throw new Error(`Demo verisinde id ile film yok: ${id}`)
+  return movie
+}
+
 export function reviewsOf(movie: Movie): Review[] {
   return reviews.filter((r) => r.movie_id === movie.id)
+}
+
+export function reviewsByUser(username: string): Review[] {
+  const target = username.toLowerCase()
+  return reviews
+    .filter((r) => r.username.toLowerCase() === target)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+}
+
+export function uniqueUsername(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8)
+  return `${prefix}_${rand}`
 }
 
 // Film kartı bağlantısının erişilebilir adı: "Başlık (Yıl)"
