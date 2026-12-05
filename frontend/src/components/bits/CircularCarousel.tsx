@@ -267,9 +267,12 @@ const CAPTION_SPACE = 76;
 const SWAP_LENGTH = 700;
 const SWAP_SPREAD = 420;
 const TO_RAD = Math.PI / 180;
+const WAAPI_DURATION = 360000;
+const SHADE_SAMPLES = 72;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
+const angleToTime = (degrees: number) => (((degrees % 360) + 360) % 360) * (WAAPI_DURATION / 360);
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 4);
 const easeOutQuint = (t: number) => 1 - Math.pow(1 - t, 5);
 
@@ -398,6 +401,10 @@ const CircularCarousel = ({
   const cameraRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const ringAnimRef = useRef<Animation | null>(null);
+  const shadeAnimsRef = useRef<Animation[]>([]);
+  const lastAngleRef = useRef(0);
+  const lastWaapiTimeRef = useRef<number | null>(null);
   const wakeRef = useRef<() => void>(() => {});
   const measureRef = useRef<() => void>(() => {});
   const activeRef = useRef(0);
@@ -533,6 +540,69 @@ const CircularCarousel = ({
     return () => clearTimeout(timer);
   }, [leaving]);
 
+  // Halka dönüşünü duraklatılmış WAAPI animasyonuyla sür (kompozitör kısa yolu)
+  useLayoutEffect(() => {
+    const ring = ringRef.current;
+    if (!ring || typeof ring.animate !== 'function') {
+      ringAnimRef.current = null;
+      return undefined;
+    }
+    const keyframes: Keyframe[] =
+      axis === 'x'
+        ? [{ transform: 'rotateX(0deg)' }, { transform: 'rotateX(-360deg)' }]
+        : [{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(360deg)' }];
+    const anim = ring.animate(keyframes, { duration: WAAPI_DURATION, fill: 'both', easing: 'linear' });
+    anim.pause();
+    const time = angleToTime(lastAngleRef.current);
+    anim.currentTime = time;
+    ringAnimRef.current = anim;
+    lastWaapiTimeRef.current = time;
+    return () => {
+      anim.cancel();
+      if (ringAnimRef.current === anim) ringAnimRef.current = null;
+    };
+  }, [axis]);
+
+  // Derinlik karartmasını her shade öğesinde örneklenmiş WAAPI opacity animasyonuyla sür
+  const depthFadeValue = clamp(depthFade, 0, 1);
+  useLayoutEffect(() => {
+    const ring = ringRef.current;
+    if (!ring || typeof ring.animate !== 'function') {
+      shadeAnimsRef.current = [];
+      return undefined;
+    }
+    const time = angleToTime(lastAngleRef.current);
+    const anims: Animation[] = [];
+    for (let index = 0; index < count; index++) {
+      const card = cardRefs.current[index];
+      if (!card) continue;
+      const shades = card.querySelectorAll<HTMLElement>('.circular-carousel__shade');
+      if (!shades.length) continue;
+      const base = index * step;
+      const keyframes: Keyframe[] = [];
+      for (let k = 0; k <= SHADE_SAMPLES; k++) {
+        const a = (k * 360) / SHADE_SAMPLES;
+        const facing = Math.cos((base + a) * TO_RAD);
+        const fade = depthFadeValue * Math.pow((1 - facing) / 2, 1.25);
+        // 0 <-> >0 geçişi Chrome'da Layerize tetiklediği için alt sınır 0.001 tutulur
+        const clamped = depthFadeValue > 0 ? Math.max(0.001, fade) : 0;
+        keyframes.push({ opacity: Number(clamped.toFixed(3)) });
+      }
+      for (let i = 0; i < shades.length; i++) {
+        const anim = shades[i].animate(keyframes, { duration: WAAPI_DURATION, fill: 'both', easing: 'linear' });
+        anim.pause();
+        anim.currentTime = time;
+        anims.push(anim);
+      }
+    }
+    shadeAnimsRef.current = anims;
+    lastWaapiTimeRef.current = time;
+    return () => {
+      for (let i = 0; i < anims.length; i++) anims[i].cancel();
+      if (shadeAnimsRef.current === anims) shadeAnimsRef.current = [];
+    };
+  }, [list, count, step, tiles, layout.backfaces, depthFadeValue, leaving]);
+
   useLayoutEffect(() => {
     const root = rootRef.current;
     const stage = stageRef.current;
@@ -542,6 +612,11 @@ const CircularCarousel = ({
     const state = stateRef.current;
     let raf = 0;
     let visible = true;
+    let lastCameraTransform = '';
+    let lastRingTransform = '';
+    const lastCardTransforms = new WeakMap<HTMLElement, string>();
+    const lastCardVisibility = new WeakMap<HTMLElement, string>();
+    const lastCardDepth = new WeakMap<HTMLElement, string>();
 
     const nearest = (angle: number) => Math.round(angle / settingsRef.current.step) * settingsRef.current.step;
 
@@ -685,6 +760,8 @@ const CircularCarousel = ({
       const aimPitch = state.pointer.inside ? -state.pointer.y * s.parallax * 6 : 0;
       state.yaw += (aimYaw - state.yaw) * ease;
       state.pitch += (aimPitch - state.pitch) * ease;
+      if (Math.abs(aimYaw - state.yaw) < 0.001) state.yaw = aimYaw;
+      if (Math.abs(aimPitch - state.pitch) < 0.001) state.pitch = aimPitch;
       if (Math.abs(aimYaw - state.yaw) > 0.01 || Math.abs(aimPitch - state.pitch) > 0.01) busy = true;
 
       return busy;
@@ -702,17 +779,39 @@ const CircularCarousel = ({
         spinOffset = -32 * state.dir * (1 - p);
       }
       const angle = state.angle + spinOffset;
+      lastAngleRef.current = angle;
       const R = s.radius * swell;
 
+      let cameraTransform: string;
       if (s.axis === 'x') {
-        camera.style.transform = `translate3d(0, 0, ${-R}px) rotateY(${s.tilt + state.yaw}deg) rotateX(${state.pitch}deg)`;
-        ring.style.transform = `rotateX(${-angle}deg)`;
+        cameraTransform = `translate3d(0, 0, ${-R}px) rotateY(${s.tilt + state.yaw}deg) rotateX(${state.pitch}deg)`;
       } else if (s.layout.inward) {
-        camera.style.transform = `translate3d(0, 0, ${s.perspective - 1}px) rotateX(${s.tilt + state.pitch}deg) rotateY(${state.yaw}deg)`;
-        ring.style.transform = `rotateY(${angle}deg)`;
+        cameraTransform = `translate3d(0, 0, ${s.perspective - 1}px) rotateX(${s.tilt + state.pitch}deg) rotateY(${state.yaw}deg)`;
       } else {
-        camera.style.transform = `translate3d(0, 0, ${-R}px) rotateX(${s.tilt + state.pitch}deg) rotateY(${state.yaw}deg)`;
-        ring.style.transform = `rotateY(${angle}deg)`;
+        cameraTransform = `translate3d(0, 0, ${-R}px) rotateX(${s.tilt + state.pitch}deg) rotateY(${state.yaw}deg)`;
+      }
+      if (cameraTransform !== lastCameraTransform) {
+        lastCameraTransform = cameraTransform;
+        camera.style.transform = cameraTransform;
+      }
+
+      const ringAnim = ringAnimRef.current;
+      if (ringAnim) {
+        const time = angleToTime(angle);
+        if (time !== lastWaapiTimeRef.current) {
+          lastWaapiTimeRef.current = time;
+          ringAnim.currentTime = time;
+          const shades = shadeAnimsRef.current;
+          for (let i = 0; i < shades.length; i++) {
+            shades[i].currentTime = time;
+          }
+        }
+      } else {
+        const ringTransform = s.axis === 'x' ? `rotateX(${-angle}deg)` : `rotateY(${angle}deg)`;
+        if (ringTransform !== lastRingTransform) {
+          lastRingTransform = ringTransform;
+          ring.style.transform = ringTransform;
+        }
       }
 
       for (let index = 0; index < s.count; index++) {
@@ -731,13 +830,32 @@ const CircularCarousel = ({
           if (s.layout.billboard) transform += ` rotateY(${-(base + angle)}deg)`;
         }
         if (mod.lift) transform += s.axis === 'x' ? ` translateX(${mod.lift}px)` : ` translateY(${mod.lift}px)`;
-        card.style.transform = transform;
+        if (lastCardTransforms.get(card) !== transform) {
+          lastCardTransforms.set(card, transform);
+          card.style.transform = transform;
+        }
 
-        const world = wrap(base + angle);
-        const facing = Math.cos(world * TO_RAD);
-        if (s.layout.inward) card.style.visibility = Math.abs(world) > 86 ? 'hidden' : '';
-        const fade = s.depthFade * Math.pow((1 - facing) / 2, 1.25);
-        card.style.setProperty('--cc-depth', fade.toFixed(3));
+        if (s.layout.inward) {
+          const world = wrap(base + angle);
+          const vis = Math.abs(world) > 86 ? 'hidden' : '';
+          if (lastCardVisibility.get(card) !== vis) {
+            lastCardVisibility.set(card, vis);
+            card.style.visibility = vis;
+          }
+        } else if (lastCardVisibility.get(card)) {
+          lastCardVisibility.set(card, '');
+          card.style.visibility = '';
+        }
+
+        if (!ringAnim) {
+          const world = wrap(base + angle);
+          const facing = Math.cos(world * TO_RAD);
+          const fade = (s.depthFade * Math.pow((1 - facing) / 2, 1.25)).toFixed(3);
+          if (lastCardDepth.get(card) !== fade) {
+            lastCardDepth.set(card, fade);
+            card.style.setProperty('--cc-depth', fade);
+          }
+        }
       }
 
       const index = ((Math.round(-state.angle / s.step) % s.count) + s.count) % s.count || 0;
