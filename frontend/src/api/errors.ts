@@ -19,6 +19,50 @@ const ERROR_TRANSLATIONS: Record<string, string> = {
   'Film bu listede değil': 'This film is not in this list',
   'Desteklenmeyen dosya türü': 'Please upload a JPEG, PNG, or WebP image.',
   'Dosya çok büyük': 'Image is too large (max 2 MB).',
+  'Bu kullanıcı adı kullanılamaz': "That username can't be used",
+}
+
+// Backend 422 yanıtında detail "alan: neden" biçimindedir (ör. "email: geçerli bir email adresi değil")
+const VALIDATION_DETAIL = /^([A-Za-z_][\w.]*): (.+)$/
+
+// Doğrulama hatasında alana özgü İngilizce mesaj; listede yoksa alan adıyla genel mesaj kurulur
+const FIELD_MESSAGES: Record<string, string> = {
+  email: 'Please enter a valid email address.',
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  username: 'username',
+  password: 'password',
+  display_name: 'display name',
+  bio: 'about text',
+  name: 'list name',
+  description: 'description',
+  rating: 'rating',
+  review_text: 'review',
+}
+
+function parseValidationDetail(detail: unknown): { field: string; reason: string } | null {
+  if (typeof detail !== 'string') return null
+  const match = VALIDATION_DETAIL.exec(detail)
+  return match ? { field: match[1], reason: match[2] } : null
+}
+
+function getValidationMessage(detail: unknown): string {
+  const parsed = parseValidationDetail(detail)
+  if (parsed) {
+    const translated = ERROR_TRANSLATIONS[parsed.reason]
+    if (translated) return translated
+    if (FIELD_MESSAGES[parsed.field]) return FIELD_MESSAGES[parsed.field]
+    const label = FIELD_LABELS[parsed.field]
+    if (label) return `Please check the ${label}.`
+  }
+  return 'Some of the details are not valid. Check them and try again.'
+}
+
+// 422 yanıtındaki hatalı alanın adı; formlar bu alanı işaretlemek için kullanır
+export function getValidationField(error: unknown): string | undefined {
+  if (!axios.isAxiosError(error) || error.response?.status !== 422) return undefined
+  return parseValidationDetail(error.response.data?.detail)?.field
 }
 
 export function getErrorMessage(error: unknown): string {
@@ -31,13 +75,13 @@ export function getErrorMessage(error: unknown): string {
         return ERROR_TRANSLATIONS[detail]
       }
       if (status === 422) {
-        return 'Please check the highlighted fields'
+        return getValidationMessage(detail)
       }
       return detail
     }
 
     if (status === 422) {
-      return 'Please check the highlighted fields'
+      return getValidationMessage(detail)
     }
 
     if (status === 413) {

@@ -31,6 +31,19 @@ test('kayıt formu hatalı alanları sırayla bildirir', async ({ page }) => {
   await expect(page).toHaveURL(/\/register$/)
 })
 
+test('sunucunun reddettiği email alanın altında gösterilir ve alan işaretlenir', async ({ page }) => {
+  await page.goto('register')
+  const email = page.getByLabel('Email')
+  await page.getByLabel('Username').fill(`ozel_alan_${Math.random().toString(36).slice(2, 7)}`)
+  await email.fill('kisi@ornek.test')
+  await page.getByLabel('Password').fill('yeterince-uzun')
+  await page.getByRole('button', { name: 'Create account' }).click()
+
+  await expect(page.getByRole('alert')).toHaveText('Please enter a valid email address.')
+  await expect(email).toHaveAttribute('aria-invalid', 'true')
+  await expect(page).toHaveURL(/\/register$/)
+})
+
 test('giriş formu boş gönderilince doğrulama mesajı gösterir', async ({ page }) => {
   await page.goto('login')
   await page.getByRole('button', { name: 'Sign in' }).click()

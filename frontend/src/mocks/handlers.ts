@@ -56,6 +56,7 @@ const FIRST_CUSTOM_LIST_ID = 10_000
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024
 const AVATAR_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const USERNAME_PATTERN = /^[A-Za-z0-9_.]{3,50}$/
+const RESERVED_EMAIL_DOMAIN = /@(?:[^@\s]+\.)?(?:test|example|invalid|localhost|local)$/i
 
 const DEFAULT_DEMO_USER: DemoUser = {
   id: 1,
@@ -338,6 +339,10 @@ export function createHandlers(data: DemoData, storage?: Storage) {
       if (!body.password || body.password.length < 8) {
         return error(422, 'password: en az 8 karakter olmalı')
       }
+      // Backend'deki email-validator özel kullanımlı alan adlarını (.test, .invalid vb.) reddeder
+      if (RESERVED_EMAIL_DOMAIN.test(body.email ?? '')) {
+        return error(422, 'email: geçerli bir email adresi değil')
+      }
       if (isUsernameTaken(body.username)) {
         return error(409, 'Bu kullanıcı adı zaten kullanımda')
       }
@@ -393,7 +398,7 @@ export function createHandlers(data: DemoData, storage?: Storage) {
 
       if (body.username !== undefined) {
         const nextUsername = body.username.trim()
-        if (!USERNAME_PATTERN.test(nextUsername)) {
+        if (nextUsername !== user.username && !USERNAME_PATTERN.test(nextUsername)) {
           return error(
             422,
             'Username must be 3 to 50 characters using letters, digits, underscores, or dots.',
