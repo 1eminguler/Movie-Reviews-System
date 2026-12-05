@@ -2,15 +2,17 @@ import { createBrowserRouter } from 'react-router-dom'
 import GuestRoute from './auth/GuestRoute.tsx'
 import ProtectedRoute from './auth/ProtectedRoute.tsx'
 import Layout from './components/layout/Layout.tsx'
-import HomePage from './pages/HomePage.tsx'
-import AuthPage from './pages/AuthPage.tsx'
-import EditProfilePage from './pages/EditProfilePage.tsx'
-import ListPage from './pages/ListPage.tsx'
-import MovieDetailPage from './pages/MovieDetailPage.tsx'
-import MoviesPage from './pages/MoviesPage.tsx'
-import NotFoundPage from './pages/NotFoundPage.tsx'
-import ProfilePage from './pages/ProfilePage.tsx'
-import UserProfilePage from './pages/UserProfilePage.tsx'
+import {
+  AuthPage,
+  EditProfilePage,
+  HomePage,
+  ListPage,
+  MovieDetailPage,
+  MoviesPage,
+  NotFoundPage,
+  ProfilePage,
+  UserProfilePage,
+} from './lazyPages.ts'
 
 export const router = createBrowserRouter([
   {
