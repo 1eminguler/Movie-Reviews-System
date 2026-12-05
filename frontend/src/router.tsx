@@ -4,10 +4,13 @@ import ProtectedRoute from './auth/ProtectedRoute.tsx'
 import Layout from './components/layout/Layout.tsx'
 import HomePage from './pages/HomePage.tsx'
 import AuthPage from './pages/AuthPage.tsx'
+import EditProfilePage from './pages/EditProfilePage.tsx'
+import ListPage from './pages/ListPage.tsx'
 import MovieDetailPage from './pages/MovieDetailPage.tsx'
 import MoviesPage from './pages/MoviesPage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import ProfilePage from './pages/ProfilePage.tsx'
+import UserProfilePage from './pages/UserProfilePage.tsx'
 
 export const router = createBrowserRouter([
   {
@@ -17,6 +20,8 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'movies', element: <MoviesPage /> },
       { path: 'movies/:id', element: <MovieDetailPage /> },
+      { path: 'u/:username', element: <UserProfilePage /> },
+      { path: 'lists/:id', element: <ListPage /> },
       {
         element: <GuestRoute />,
         children: [
@@ -26,7 +31,10 @@ export const router = createBrowserRouter([
       },
       {
         element: <ProtectedRoute />,
-        children: [{ path: 'profile', element: <ProfilePage /> }],
+        children: [
+          { path: 'profile', element: <ProfilePage /> },
+          { path: 'settings/profile', element: <EditProfilePage /> },
+        ],
       },
       { path: '*', element: <NotFoundPage /> },
     ],
