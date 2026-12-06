@@ -1,0 +1,34 @@
+# Render Blueprint: canlı backend (#41).
+# Gizli değerler (sync: false) depoda tutulmaz; Render panelinde bir kez girilir.
+services:
+  - type: web
+    name: movie-reviews-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: main
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # CI ve yerel geliştirmeyle aynı Python sürümü
+      - key: PYTHON_VERSION
+        value: "3.10.20"
+      # Neon bağlantı adresi (#40)
+      - key: DATABASE_URL
+        sync: false
+      # Render rastgele ve güçlü bir değer üretir; yereldeki anahtar kullanılmaz
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SENTIMENT_PROVIDER
+        value: gemini
+      # Yerel modeller (XLM-R, TF-IDF) ücretsiz plana sığmaz ve model dosyaları depoda yok
+      - key: SENTIMENT_FALLBACK_PROVIDERS
+        value: '["groq"]'
+      - key: CORS_ORIGINS
+        value: '["https://1eminguler.github.io"]'
