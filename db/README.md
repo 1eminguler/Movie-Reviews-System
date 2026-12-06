@@ -28,10 +28,13 @@ Film portalı projesinin (film listeleme, puan ve inceleme, tür/yönetmene gör
 | `movie_directors` | 16.058 | Film-yönetmen bağlantıları |
 | `users` | 1.373 | Kullanıcılar (TMDB yorum yazarlarından üretildi, aşağıya bakın) |
 | `reviews` | 13.757 | Puanlı yorumlar (4.140 filmde) |
+| `lists` | 2.746 | Kullanıcı listeleri. Her kullanıcıda otomatik oluşan `Watched` ve `Watchlist` (ikisi de gizli) |
+| `list_items` | 0 | Listelerdeki filmler (başlangıçta boş) |
+| `user_avatars` | 0 | Profil fotoğrafları (başlangıçta boş) |
 
 Ek olarak:
 - `movie_details` **view**'ı: film bilgisini, türlerini ve yönetmenlerini tek satırda verir.
-- 2 **trigger**: ortalama puan/yorum sayısını ve yorumun duygu durumunu otomatik yönetir.
+- 6 **trigger**: ortalama puan/yorum sayısını, yorumun duygu durumunu ve `updated_at` alanlarını otomatik yönetir; yeni kullanıcıya hazır listeleri oluşturur.
 - Filtreleme ve arama için indeksler.
 
 ---
@@ -74,10 +77,26 @@ Yükleme birkaç dakika sürebilir (yorumlar yüklenirken ortalama puan trigger'
 ```sql
 SELECT (SELECT count(*) FROM movies)  AS film,
        (SELECT count(*) FROM users)   AS kullanici,
-       (SELECT count(*) FROM reviews) AS yorum;
+       (SELECT count(*) FROM reviews) AS yorum,
+       (SELECT count(*) FROM lists)   AS liste;
 ```
 
-Beklenen: `14708`, `1373`, `13757`.
+Beklenen: `14708`, `1373`, `13757`, `2746`. (Veri yüklenirken her kullanıcıya trigger iki hazır liste açar: 1.373 × 2 = 2.746.)
+
+
+### Mevcut veritabanını güncellemek (migration'lar)
+
+Profil ve liste özellikleri eklenmeden önce kurulmuş eski bir veritabanın varsa `schema.sql`'i yeniden çalıştırma (tablolar zaten var diye hata verir). Onun yerine `database/migrations/` altındaki dosyaları **numara sırasıyla** uygula. Dosyalar tekrar çalıştırılabilir (iki kez çalıştırmak hata vermez) ve veri kaybettirmez. Sonuçta `schema.sql` ile sıfırdan kurulmuş veritabanıyla aynı yapı elde edilir.
+
+| Dosya | Ne ekler? |
+|---|---|
+| `002_profiles_lists.sql` | `users` için `display_name`, `bio`, `updated_at`; `lists` ve `list_items` tabloları; ilgili kurallar ve trigger'lar; mevcut kullanıcılara `Watched` ve `Watchlist` listeleri |
+| `003_user_avatars.sql` | `user_avatars` tablosu |
+
+```
+psql -U postgres -d movie_reviews -f database/migrations/002_profiles_lists.sql
+psql -U postgres -d movie_reviews -f database/migrations/003_user_avatars.sql
+```
 
 ---
 
@@ -105,7 +124,16 @@ Türler (18 adet, İngilizce adlar: `Drama`, `Comedy`...) ve yönetmenler. İkis
 Çoktan çoğa bağlantı tabloları. Bir filmin birden çok türü ve yönetmeni olabilir.
 
 ### `users`
-`username` ve `email` benzersizdir. `password_hash`: parolanın kendisi değil, **hash**'i saklanmalı (hash'leme backend'in işi).
+| Kolon | Açıklama |
+|---|---|
+| `username` | Benzersiz, **büyük/küçük harf duyarsız** (`Emin` ile `emin` aynı sayılır). Değiştirilebilir |
+| `email` | Benzersiz |
+| `password_hash` | Parolanın kendisi değil, **hash**'i saklanmalı (hash'leme backend'in işi) |
+| `display_name` | Görünen ad (en çok 50 karakter), isteğe bağlı |
+| `bio` | "Hakkında" yazısı (en çok 500 karakter), isteğe bağlı |
+| `created_at`, `updated_at` | Zaman damgaları. `updated_at`, görünen ad, hakkında yazısı veya kullanıcı adı değişince otomatik yenilenir |
+
+`display_name` ve `bio` boşluktan ibaret olamaz, yoksa `NULL` gönderin. Kullanıcı adının biçimini (izin verilen karakterler, uzunluk) veritabanı **denetlemez**, backend kayıt ve ad değiştirme sırasında doğrular. Sahte kullanıcıların adları boşluk ve noktalama içerebilir.
 
 ### `reviews`
 | Kolon | Açıklama |
@@ -119,6 +147,25 @@ Türler (18 adet, İngilizce adlar: `Drama`, `Comedy`...) ve yönetmenler. İkis
 | `created_at`, `updated_at` | Zaman damgaları |
 
 Silme zinciri: bir **film** ya da **kullanıcı** silinirse yorumları da silinir. Film silinirse tür/yönetmen bağlantıları da silinir (`ON DELETE CASCADE`).
+
+
+### `lists`
+| Kolon | Açıklama |
+|---|---|
+| `user_id` | Listenin sahibi |
+| `name` | Liste adı (en çok 100 karakter), boş olamaz. Aynı kullanıcıda aynı ad iki kez kullanılamaz |
+| `description` | Açıklama (en çok 500 karakter), isteğe bağlı, yoksa `NULL` |
+| `kind` | `watched` (İzlediklerim), `watchlist` (İzleyeceklerim) veya `custom` (kullanıcının kendi açtığı liste) |
+| `visibility` | `private` (yalnızca sahibi, varsayılan) veya `public` (herkese açık) |
+| `created_at`, `updated_at` | Zaman damgaları. `updated_at`, ad/açıklama/görünürlük değişince ve listeye film eklenip çıkarılınca otomatik yenilenir |
+
+Her kullanıcıda en fazla bir `watched` ve bir `watchlist` listesi olur. Yeni kullanıcı eklenince bu ikisi **otomatik** oluşur (`Watched` ve `Watchlist`, ikisi de `private`). Kullanıcı silinirse listeleri de silinir. Gizli listeyi sahibi dışında kimsenin görmemesi kuralını veritabanı değil **backend** uygular.
+
+### `list_items`
+Hangi listede hangi film olduğu. Birincil anahtar `(list_id, movie_id)`: aynı film aynı listeye iki kez eklenemez. `added_at` eklenme zamanıdır. Liste ya da film silinirse ilgili kayıtlar da silinir. "Bu film hangi listelerde" sorgusu için `movie_id` indeksi vardır.
+
+### `user_avatars`
+Profil fotoğrafı, `users` tablosundan ayrı tutulur (kullanıcı sorgularını şişirmez). Her kullanıcının en çok bir kaydı olur (`user_id` birincil anahtardır). `content_type` yalnızca `image/jpeg`, `image/png` veya `image/webp`; `data` görselin kendisidir (`BYTEA`, 1 bayt ile 2 MB arası). Ücretsiz sunucularda disk kalıcı olmadığı için görsel veritabanında tutulur. Frontend görseli 256x256'ya küçültüp gönderir, backend tür ve boyutu doğrular. Kullanıcı silinirse fotoğrafı da silinir.
 
 ---
 
@@ -134,13 +181,21 @@ Bu kuralları **veritabanı kendisi uygular**; kural ihlalinde hata döner, back
 | `certification` yalnızca 5 değer veya `NULL` | Başka değer reddedilir |
 | `sentiment_label` yalnızca 3 değer; etiket ve skor **birlikte** dolu ya da boş | Aksi halde reddedilir |
 | `sentiment_status = 'done'` ise etiket dolu olmalı | Aksi halde reddedilir |
-| `username` ve `email` benzersiz | Çakışma hata verir |
+| `username` büyük/küçük harf duyarsız benzersiz, `email` benzersiz | Çakışma hata verir |
+| `display_name` ve `bio` boşluktan ibaret olamaz | Yoksa `NULL` gönder, boş metin değil |
+| Liste adı boş olamaz, bir kullanıcıda aynı ad iki kez kullanılamaz (`UNIQUE (user_id, name)`) | Hata verir |
+| `kind` yalnızca `watched`, `watchlist`, `custom`; `visibility` yalnızca `private`, `public` | Başka değer reddedilir |
+| Kullanıcı başına en fazla bir `watched` ve bir `watchlist` listesi | İkincisi hata verir |
+| Aynı film aynı listeye iki kez eklenemez | Hata verir |
+| Profil fotoğrafı: yalnızca `image/jpeg`, `image/png`, `image/webp`; en çok 2 MB; kullanıcı başına bir tane | Aksi halde reddedilir |
 
 ### Otomatik çalışanlar (trigger'lar)
 
 - **`avg_rating` ve `review_count` kolonlarını elle GÜNCELLEMEYİN.** Yorum eklenince, puanı değişince veya silinince ilgili filmin değerleri otomatik yeniden hesaplanır. Yorumu kalmayan filmde `avg_rating` `NULL`, `review_count` `0` olur.
 - **Yorum `sentiment_status`'u otomatik ayarlanır:** metinsiz yorum `skipped`, metinli yorum `pending` ile başlar.
 - **Yorum metni değişirse** eski duygu sonucu silinir ve durum yeniden `pending` olur (metin silindiyse `skipped`). `rating` veya `review_text` değişince `updated_at` yenilenir; duygu sonucu yazmak `updated_at`'i **değiştirmez**.
+- **`updated_at` alanları otomatik yenilenir.** Kullanıcının görünen adı, hakkında yazısı veya kullanıcı adı değişince `users.updated_at`; listenin adı, açıklaması veya görünürlüğü değişince ya da listeye film eklenip çıkarılınca `lists.updated_at` güncellenir. Elle yazmayın.
+- **Yeni kullanıcıya hazır listeler otomatik açılır:** `users` tablosuna kayıt eklenince `Watched` ve `Watchlist` listeleri oluşur. Backend bunları ayrıca oluşturmaya çalışmamalı (aynı ad ikinci kez eklenemez, hata verir).
 
 ---
 
@@ -209,7 +264,7 @@ UPDATE reviews SET sentiment_status = 'failed' WHERE id = 123;
 Dikkat edilecekler:
 - Etiket yalnızca `positive`, `negative`, `neutral`; skor 0-1 arası (etikete güven).
 - Bekleyen yorumları bulmak için hazır bir **kısmi indeks** vardır (`idx_reviews_pending_sentiment`), sorgu hızlıdır.
-- Yorumlar **İngilizce** ve uzunluk değişkendir (ortalama yaklaşık 1.100 karakter, en uzunu 11.000'in üzerinde). Gerekirse LLM'e göndermeden önce kısaltın; veritabanındaki metin değiştirilmemelidir.
+- Yorumlar **İngilizce** ve uzunluk değişkendir (ortalama yaklaşık 1.370, ortanca yaklaşık 1.040 karakter, en uzunu 11.000'in üzerinde). Gerekirse LLM'e göndermeden önce kısaltın; veritabanındaki metin değiştirilmemelidir.
 - Yorum puanları ağırlıklı olarak yüksektir (4-5), veri dengesizdir.
 
 ---
@@ -303,6 +358,8 @@ Yorumlar gerçek TMDB yorumlarıdır; **en çok oy alan yaklaşık 5.000 filmin*
 **Kullanıcılar sahtedir ve giriş yapamaz.** 1.373 kullanıcı, TMDB yorum yazarlarının kullanıcı adlarından üretildi:
 - `email`: `kullaniciadi.8harf@example.com` biçiminde üretilmiş sahte adres
 - `password_hash`: `!imported-no-login` (gerçek bir hash değil, bu hesaplarla giriş **yapılamaz**)
+- `username`: TMDB'deki yazar adlarıdır, bazıları boşluk ve noktalama içerir (veritabanı biçim denetimi yapmaz)
+- `lists`: her birinin otomatik oluşan, boş ve gizli `Watched` ve `Watchlist` listeleri vardır
 
 Gerçek kullanıcı kaydı ve girişi için backend'in kendi kayıt akışıyla yeni kullanıcı oluşturması gerekir.
 
@@ -345,12 +402,15 @@ Veriyi güncellediyseniz `seed_data.sql` yeniden alınmalıdır: pgAdmin'de `mov
 ## Dosya yapısı
 
 ```
-movie-reviews-db/
+db/
 ├── README.md
 ├── database/
-│   ├── schema.sql          # tablolar, kurallar, indeksler, trigger'lar, view
+│   ├── schema.sql          # tablolar, kurallar, indeksler, trigger'lar, view (sıfırdan kurulum)
 │   ├── seed_data.sql       # veri (yedek)
-│   └── er-diagram.png      # ER diyagramı
+│   ├── er-diagram.png      # ER diyagramı
+│   └── migrations/
+│       ├── 002_profiles_lists.sql   # profil kolonları, listeler (eski veritabanını günceller)
+│       └── 003_user_avatars.sql     # profil fotoğrafı tablosu
 ├── db.py                   # veritabanı bağlantısı
 ├── tmdb_client.py          # TMDB istek fonksiyonu
 ├── import_genres.py        # türleri çeker
