@@ -41,7 +41,7 @@ jobs:
       - name: Derle (tsc -b + vite build)
         run: npm run build
 
-      # Pages'e yayınlanan demo modu (tarayıcı içi örnek veri) da derlenebilmeli
+      # e2e testlerinin kullandığı demo modu (tarayıcı içi örnek veri) da derlenebilmeli
       - name: Demo modunda derle
         run: npm run build
         env:
