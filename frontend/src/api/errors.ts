@@ -90,7 +90,7 @@ export function getErrorMessage(error: unknown): string {
 
     if (!error.response) {
       if (error.code === 'ECONNABORTED') {
-        return 'Request timed out'
+        return 'The server took too long to respond. Try again in a moment.'
       }
       return "Can't reach the server"
     }

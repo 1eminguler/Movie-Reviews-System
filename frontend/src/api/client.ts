@@ -1,10 +1,12 @@
 import axios from 'axios'
 import { API_URL } from '../config.ts'
 import { clearToken, getToken } from './token.ts'
+import { trackRequestEnd, trackRequestStart } from './wakeStatus.ts'
 
+// Yayındaki backend Render'ın ücretsiz planında; boşta uyuyan sunucunun ilk yanıtı ~1 dakika sürebilir
 export const api = axios.create({
   baseURL: API_URL,
-  timeout: 15_000,
+  timeout: 75_000,
 })
 
 let unauthorizedHandler: (() => void) | null = null
@@ -18,12 +20,19 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  trackRequestStart(config)
   return config
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    trackRequestEnd(response.config)
+    return response
+  },
   (error) => {
+    if (axios.isAxiosError(error)) {
+      trackRequestEnd(error.config)
+    }
     // Token'lı istek 401 dönerse oturum düşmüştür; hatalı şifre (login 401) bu akışa girmez
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       const isLogin = error.config?.url?.includes('/auth/login') ?? false

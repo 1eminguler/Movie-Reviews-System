@@ -1,6 +1,6 @@
 name: Frontend Pages
 
-# Frontend'i demo modunda (tarayıcı içi örnek veri) derleyip GitHub Pages'e yayınlar:
+# Frontend'i Render'daki gerçek backend'e bağlı olarak derleyip GitHub Pages'e yayınlar:
 # https://1eminguler.github.io/Movie-Reviews-System/
 on:
   push:
@@ -40,10 +40,12 @@ jobs:
 
       - run: npm ci
 
-      - name: Demo modunda derle
+      # Yayın Render'daki gerçek backend'e bağlanır; CI'daki e2e testleri demo modunda kalır
+      - name: Gerçek backend ile derle
         run: npm run build
         env:
-          VITE_USE_MOCK: "true"
+          VITE_USE_MOCK: "false"
+          VITE_API_URL: https://movie-reviews-api-qbai.onrender.com
           VITE_BASE_PATH: /Movie-Reviews-System/
 
       # Doğrudan açılan alt sayfalar (ör. /movies/34) için Pages 404.html'i sunar; uygulama yolu kendisi çözer

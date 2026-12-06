@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import Footer from './Footer.tsx'
 import Navbar from './Navbar.tsx'
 import RouteFallback from './RouteFallback.tsx'
+import ServerWakeNotice from '../ui/ServerWakeNotice.tsx'
 
 // Ana sayfa, film detayı ve giriş/kayıt sayfasında üst bar tam ekran sahnenin üzerine biner
 function isOverlayRoute(pathname: string): boolean {
@@ -29,6 +30,7 @@ export default function Layout() {
         </Suspense>
       </main>
       <Footer />
+      <ServerWakeNotice />
     </div>
   )
 }
