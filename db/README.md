@@ -1,6 +1,6 @@
 # Movie Reviews System: Veritabanı
 
-Film portalı projesinin (film listeleme, puan ve inceleme, tür/yönetmene göre filtreleme, LLM ile duygu analizi) **PostgreSQL veritabanı** katmanı. Veritabanı hazır ve dolu gelir: filmler, türler, yönetmenler, kullanıcılar ve yorumlar yüklüdür. Backend ve frontend ekibi bu repoyu çekip veritabanını kurarak doğrudan çalışmaya başlayabilir.
+Film portalı projesinin (film listeleme, puan ve inceleme, tür/yönetmene göre filtreleme, LLM ile duygu analizi) **PostgreSQL veritabanı** katmanı. Veritabanı hazır ve dolu gelir: filmler, türler, yönetmenler, kullanıcılar ve yorumlar yüklüdür. Bu klasör (`db/`), `Movie-Reviews-System` ana deposunun bir parçasıdır; depoyu çeken backend ve frontend ekibi veritabanını kurarak doğrudan çalışmaya başlayabilir.
 
 ## İçindekiler
 
@@ -66,7 +66,7 @@ Filmleri, türleri, yönetmenleri, kullanıcıları ve yorumları yükler. Bu do
 
 - **pgAdmin PSQL Tool:** `movie_reviews` üzerinde sağ tık → **PSQL Tool**, açılan pencerede (Windows'ta bile düz bölü kullan):
   ```
-  \i 'C:/yol/movie-reviews-db/database/seed_data.sql'
+  \i 'C:/yol/Movie-Reviews-System/db/database/seed_data.sql'
   ```
 - **Komut satırı:** `psql -U postgres -d movie_reviews -f database/seed_data.sql`
 
@@ -97,6 +97,16 @@ Profil ve liste özellikleri eklenmeden önce kurulmuş eski bir veritabanın va
 psql -U postgres -d movie_reviews -f database/migrations/002_profiles_lists.sql
 psql -U postgres -d movie_reviews -f database/migrations/003_user_avatars.sql
 ```
+
+### Neon (canlı veritabanı)
+
+Canlı sitenin veritabanı [Neon](https://neon.tech)'da çalışır (sunucusuz PostgreSQL, bölge: Frankfurt `aws-eu-central-1`, PostgreSQL 18). Yapısı ve verisi yerel kurulumla aynıdır.
+
+- **Nasıl kuruldu:** Neon'da boş bir veritabanı açıldı; şema (`schema.sql`, 002 ve 003 migration'larının sonucunu da içerir) ve veri (`seed_data.sql`) `psql` ile yüklendi. Satır sayıları yukarıdaki tabloyla aynı çıktı.
+- **Bağlantı:** Backend, `DATABASE_URL` ortam değişkeniyle bağlanır; değer Render panelinde girilir. Biçimi `postgresql+psycopg://KULLANICI:PAROLA@SUNUCU/veritabani?sslmode=require` şeklindedir. Gerçek adres ve parola depoya, issue'lara ve grup sohbetine **yazılmaz**.
+- **Yedek:** `pg_dump` ile alındı, depoda tutulmaz.
+- **Boyut:** Kurulum anında yaklaşık 53 MB; ücretsiz sınır (yaklaşık 0,5 GB) içinde.
+- **Şema değişikliği:** Yeni değişiklikler `database/migrations/` altına numaralı bir dosya olarak yazılır, hem yerelde hem Neon'da `psql` ile uygulanır; `schema.sql` de aynı değişiklikle güncellenir (backend'deki `test_schema_sync` testi şemanın modellerle uyumunu denetler).
 
 ---
 
