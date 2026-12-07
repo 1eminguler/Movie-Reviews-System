@@ -1,7 +1,7 @@
-# ml/ — Yerel duygu analizi modeli (ara rapor 5.5)
+# ml/ — Yerel duygu analizi modeli
 
-Backend runtime'ından ayrı çalışma alanı: veri hazırlama, manuel etiketleme, ileride model eğitimi
-ve değerlendirme. Backend'in bağımlılıklarına dokunmaz; kendi ortamı vardır.
+Backend runtime'ından ayrı çalışma alanı: veri hazırlama, manuel etiketleme, model eğitimi
+(TF-IDF + lojistik regresyon, XLM-RoBERTa) ve değerlendirme. Güncel sonuçlar: [results.md](results.md). Backend'in bağımlılıklarına dokunmaz; kendi ortamı vardır.
 
 ## Kurulum (Windows)
 
@@ -11,9 +11,10 @@ py -3.10 -m venv venv
 venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-> Bu makinede Windows Uygulama Denetimi venv içindeki `.exe`'leri (`pytest.exe`, `ruff.exe`)
-> engelliyor. Komutlar her zaman `python -m ...` ile, `ml/` klasöründen çalıştırılır
-> (aşağıda `python` = `venv\Scripts\python.exe`).
+> Komutlar `ml/` klasöründen ve modül olarak (`python -m ...`) çalıştırılır; bazı Windows
+> makinelerinde uygulama denetimi venv içindeki `.exe`'leri (`pytest.exe`, `ruff.exe`)
+> engelleyebiliyor, `python -m` her ortamda çalışır. Aşağıda `python` = `venv\Scripts\python.exe`
+> (macOS / Linux: `venv/bin/python`).
 
 DB adresi sırasıyla `--database-url`, `DATABASE_URL` ortam değişkeni ya da `backend/.env`'den
 okunur. Scriptler DB'ye **yalnızca okur** (salt okunur transaction; yazma denemesi reddedilir).
@@ -174,7 +175,7 @@ python -c "import nbformat; from nbclient import NotebookClient; nb = nbformat.r
 ```
 
 **Backend'de kullanım:** eğitilen modeller backend'de `SENTIMENT_PROVIDER=local_xlmr` ya da
-`local_tfidf` ile Gemini yerine kullanılabilir (`backend/CLAUDE.md` → "Yerel duygu modeli").
+`local_tfidf` ile Gemini yerine kullanılabilir ([backend/README.md → Yerel model](../backend/README.md#yerel-model-isteğe-bağlı)).
 Backend `xlmr_text.py`'nin kodlamasını `backend/app/services/sentiment/xlmr_text.py`'de taşır;
 `backend/tests/test_xlmr_text.py` ikisinin aynı çıktıyı verdiğini denetler.
 

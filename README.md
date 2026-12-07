@@ -98,7 +98,7 @@ flowchart LR
 | Katman | Teknolojiler | Klasör | Belge |
 |---|---|---|---|
 | Frontend | React 19, TypeScript, Vite, React Router 7, TanStack Query, Tailwind CSS 4, Motion, MSW, Playwright | [`frontend/`](frontend) | [frontend/README.md](frontend/README.md) |
-| Backend | Python 3.10, FastAPI, SQLAlchemy, Pydantic, JWT, Gemini / Groq, pytest, Ruff | [`backend/`](backend) | — |
+| Backend | Python 3.10, FastAPI, SQLAlchemy, Pydantic, JWT, Gemini / Groq, pytest, Ruff | [`backend/`](backend) | [backend/README.md](backend/README.md) |
 | Veritabanı | PostgreSQL 18 (şema, trigger'lar, view, migration'lar, seed verisi), TMDB içe aktarma betikleri | [`db/`](db) | [db/README.md](db/README.md) |
 | Yerel model | TF-IDF + lojistik regresyon, XLM-RoBERTa ince ayarı | [`ml/`](ml) | [ml/README.md](ml/README.md) |
 
